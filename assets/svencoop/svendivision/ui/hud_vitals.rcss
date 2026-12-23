@@ -1,0 +1,718 @@
+body {
+    display: block;
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    font-family: "Rajdhani";
+    color: #F4F7FA;
+    pointer-events: none;
+}
+
+#hud-anchor {
+    display: block;
+    position: absolute;
+    width: 352dp;
+}
+
+#div2-cluster {
+    display: block;
+    width: 352dp;
+    transform-origin: center center;
+}
+
+/* --- Top Row 1: Thick Division 2 Armor Bar + Barcode Compression on Over-Armor --- */
+.armor-row {
+    display: flex;
+    width: 352dp;
+    height: 13dp;
+    margin-bottom: 3.5dp;
+}
+
+.armor-cell {
+    display: block;
+    position: relative;
+    box-sizing: border-box;
+    flex: 1;
+    height: 13dp;
+    margin-right: 3dp;
+    background-color: rgba(10, 14, 20, 138);
+    border-bottom: 1.5dp rgba(0, 0, 0, 130);
+    overflow: hidden;
+}
+
+.armor-row.hit .armor-cell {
+    background-color: rgba(42, 74, 98, 175);
+}
+
+.armor-row.shatter .armor-cell {
+    background-color: rgba(174, 235, 255, 195);
+    border-bottom-color: #FFFFFF;
+}
+
+.armor-row.dense .armor-cell {
+    margin-right: 2dp;
+}
+
+.armor-row.ultradense .armor-cell {
+    margin-right: 1.5dp;
+}
+
+.armor-cell:last-child {
+    margin-right: 0;
+}
+
+.armor-cell-trail {
+    display: block;
+    position: absolute;
+    left: 0;
+    top: 0;
+    height: 13dp;
+    background-color: rgba(174, 235, 255, 228);
+    z-index: 1;
+}
+
+.armor-cell-fill {
+    display: block;
+    position: absolute;
+    left: 0;
+    top: 0;
+    height: 13dp;
+    background-color: rgba(248, 250, 252, 248);
+    z-index: 2;
+}
+
+.armor-cell-fill.bonus {
+    background-color: rgba(46, 174, 255, 248);
+}
+
+.armor-row.hit .armor-cell-fill {
+    background-color: #FFFFFF;
+}
+
+/* --- Top Row 2: Division 2 Orange Health Strip + Green Over-Health Extension --- */
+.health-track {
+    display: block;
+    box-sizing: border-box;
+    position: relative;
+    width: 352dp;
+    height: 4.5dp;
+    margin-bottom: 5dp;
+    background-color: rgba(12, 16, 22, 148);
+    border-bottom: 1dp rgba(0, 0, 0, 125);
+    overflow: hidden;
+}
+
+.health-trail {
+    display: block;
+    position: absolute;
+    left: 0;
+    top: 0;
+    height: 100%;
+    background-color: rgba(255, 255, 255, 195);
+}
+
+.health-fill {
+    display: block;
+    position: absolute;
+    left: 0;
+    top: 0;
+    height: 100%;
+    background-color: rgba(255, 132, 20, 250);
+}
+
+.health-fill.critical {
+    background-color: rgba(255, 52, 42, 252);
+}
+
+.health-over {
+    display: block;
+    position: absolute;
+    top: 0;
+    height: 100%;
+    background-color: rgba(52, 226, 120, 248);
+}
+
+/* --- Modular Frosted-Glass Tiles (pixel-exact 82dp == 39dp + 4dp + 39dp) --- */
+.tiles-row {
+    display: flex;
+    width: 352dp;
+    height: 82dp;
+}
+
+.glass-tile {
+    display: block;
+    box-sizing: border-box;
+    position: relative;
+    overflow: hidden;
+    border-top: 1dp rgba(255, 255, 255, 48);
+    border-bottom: 1.5dp rgba(0, 0, 0, 128);
+}
+
+#div2-cluster.critical .glass-tile {
+    border-top-color: rgba(255, 72, 62, 165);
+}
+
+/* Subtle Division 2 L-Corner Tactical Brackets */
+.shd-brk {
+    display: block;
+    position: absolute;
+    width: 6dp;
+    height: 6dp;
+    z-index: 3;
+    pointer-events: none;
+}
+
+.shd-brk.tl {
+    left: 0;
+    top: 0;
+    border-left: 1.2dp rgba(242, 246, 252, 115);
+    border-top: 1.2dp rgba(242, 246, 252, 115);
+}
+
+.shd-brk.tr {
+    right: 0;
+    top: 0;
+    border-right: 1.2dp rgba(242, 246, 252, 115);
+    border-top: 1.2dp rgba(242, 246, 252, 115);
+}
+
+.shd-brk.bl {
+    left: 0;
+    bottom: 0;
+    border-left: 1.2dp rgba(242, 246, 252, 115);
+    border-bottom: 1.2dp rgba(242, 246, 252, 115);
+}
+
+.shd-brk.br {
+    right: 0;
+    bottom: 0;
+    border-right: 1.2dp rgba(242, 246, 252, 115);
+    border-bottom: 1.2dp rgba(242, 246, 252, 115);
+}
+
+#div2-cluster.critical .shd-brk {
+    border-color: rgba(255, 68, 56, 225);
+}
+
+.frosted-bg {
+    display: block;
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    height: 100%;
+    z-index: 0;
+}
+
+.tile-inner {
+    position: relative;
+    box-sizing: border-box;
+    width: 100%;
+    height: 100%;
+    z-index: 1;
+}
+
+/* Left Large Weapon Tile (166dp x 82dp) */
+.tile-weapon {
+    width: 166dp;
+    height: 82dp;
+    margin-right: 4dp;
+}
+
+.tile-weapon-inner {
+    display: flex;
+    padding: 8dp 8dp 8dp 7dp;
+}
+
+/* Left Vertical Orange Magazine Gauge */
+.mag-gauge {
+    display: block;
+    position: relative;
+    width: 4.5dp;
+    height: 62dp;
+    margin-top: 1dp;
+    margin-right: 8dp;
+    background-color: rgba(255, 255, 255, 32);
+    overflow: hidden;
+}
+
+.mag-gauge-fill {
+    display: block;
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    width: 100%;
+    background-color: rgba(255, 130, 20, 248);
+}
+
+.mag-gauge-fill.low {
+    background-color: rgba(255, 52, 42, 252);
+}
+
+.mag-gauge-ticks {
+    display: flex;
+    flex-direction: column;
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    height: 100%;
+}
+
+.mtick {
+    display: block;
+    flex: 1;
+    width: 100%;
+    border-bottom: 1dp rgba(8, 12, 18, 180);
+}
+
+/* Primary Ammo */
+.col-ammo {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    width: 90dp;
+    height: 64dp;
+    padding-right: 6dp;
+}
+
+.ammo-clip {
+    display: block;
+    font-size: 47dp;
+    font-weight: 400;
+    line-height: 43dp;
+    color: #FFFFFF;
+    text-align: center;
+    font-effect: shadow(1px 2px rgba(0, 0, 0, 225));
+}
+
+.ammo-clip.low {
+    color: #FF4A3D;
+}
+
+.ammo-reserve {
+    display: block;
+    margin-top: 2.5dp;
+    font-size: 21dp;
+    font-weight: 400;
+    line-height: 20dp;
+    color: rgba(238, 244, 250, 248);
+    text-align: center;
+    font-effect: shadow(1px 1px rgba(0, 0, 0, 225));
+}
+
+/* Secondary / Alt Ammo + Embedded Division 2 Firemode Gauge */
+.col-alt {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    flex: 1;
+    height: 64dp;
+    border-left: 1dp rgba(255, 255, 255, 20);
+}
+
+.alt-block {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+}
+
+.alt-value {
+    display: block;
+    font-size: 26dp;
+    font-weight: 400;
+    line-height: 27dp;
+    color: rgba(182, 192, 204, 130);
+    text-align: center;
+    font-effect: shadow(1px 1px rgba(0, 0, 0, 165));
+}
+
+.col-alt.compact .alt-value {
+    font-size: 17dp;
+    line-height: 18dp;
+}
+
+.col-alt.active .alt-value {
+    color: rgba(242, 246, 252, 238);
+}
+
+.alt-reserve {
+    display: block;
+    margin-top: 2dp;
+    font-size: 13dp;
+    font-weight: 400;
+    line-height: 14dp;
+    color: rgba(255, 168, 66, 232);
+    text-align: center;
+    font-effect: shadow(1px 1px rgba(0, 0, 0, 175));
+}
+
+.col-alt.compact .alt-reserve {
+    margin-top: 0dp;
+    font-size: 11dp;
+    line-height: 12dp;
+}
+
+.alt-tag {
+    display: block;
+    margin-top: 1dp;
+    font-size: 8.5dp;
+    font-weight: 600;
+    letter-spacing: 0.8dp;
+    color: rgba(255, 134, 24, 225);
+    text-align: center;
+    font-effect: shadow(1px 1px rgba(0, 0, 0, 150));
+}
+
+.fm-inline {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 2dp 4dp;
+}
+
+.col-alt.compact .fm-inline {
+    margin-top: 3dp;
+    padding-top: 3dp;
+    border-top: 1dp rgba(255, 255, 255, 22);
+}
+
+.fm-inline.flash {
+    background-color: rgba(255, 138, 24, 48);
+}
+
+.fm-inline-pips {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin-bottom: 3dp;
+}
+
+.fm-ipip {
+    display: block;
+    width: 4dp;
+    height: 11dp;
+    margin: 0dp 1.5dp;
+    background-color: rgba(255, 255, 255, 36);
+}
+
+.col-alt.compact .fm-ipip {
+    height: 8dp;
+}
+
+.fm-ipip.on {
+    background-color: #FF9426;
+}
+
+.fm-inline.flash .fm-ipip.on {
+    background-color: #FFE49E;
+}
+
+.fm-inline-lbl {
+    font-size: 10.5dp;
+    font-weight: 600;
+    letter-spacing: 0.8dp;
+    color: rgba(240, 246, 252, 235);
+    font-effect: shadow(1px 1px rgba(0, 0, 0, 195));
+}
+
+.fm-inline.flash .fm-inline-lbl {
+    color: #FFFFFF;
+}
+
+.fm-inline-key {
+    margin-top: 2dp;
+    padding: 0.5dp 4dp;
+    font-size: 8.5dp;
+    font-weight: bold;
+    letter-spacing: 0.5dp;
+    color: #10141A;
+    background-color: #FFAA36;
+}
+
+/* Right Side Column: 182dp x 82dp = Top Bar (39dp) + 4dp Gap + Bottom Bar (39dp) */
+.tiles-right-col {
+    display: flex;
+    flex-direction: column;
+    width: 182dp;
+    height: 82dp;
+}
+
+.tile-bar {
+    width: 182dp;
+    height: 39dp;
+}
+
+.tile-bar-top {
+    margin-bottom: 4dp;
+}
+
+.bar-inner {
+    display: flex;
+    align-items: center;
+    padding: 0dp 9dp;
+}
+
+.bar-half {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    flex: 1;
+    height: 100%;
+    padding-top: 6dp;
+}
+
+.bar-left {
+    padding-right: 7dp;
+    border-right: 1dp rgba(255, 255, 255, 24);
+}
+
+.bar-right {
+    padding-left: 7dp;
+}
+
+.cell-tag {
+    font-size: 13dp;
+    font-weight: 600;
+    letter-spacing: 0.4dp;
+    color: rgba(214, 224, 236, 240);
+    font-effect: shadow(1px 1px rgba(0, 0, 0, 220));
+}
+
+.cell-val {
+    font-size: 22dp;
+    font-weight: 400;
+    color: rgba(252, 254, 255, 252);
+    font-effect: shadow(1px 1px rgba(0, 0, 0, 235));
+}
+
+.bar-half.green .cell-tag,
+.bar-half.green .cell-val {
+    color: #42E882;
+}
+
+.bar-half.blue .cell-tag,
+.bar-half.blue .cell-val {
+    color: #42B8FF;
+}
+
+.bar-half.orange .cell-tag,
+.bar-half.orange .cell-val {
+    color: #FF8E24;
+}
+
+.bar-half.alert .cell-tag,
+.bar-half.alert .cell-val {
+    color: #FF4A3D;
+}
+
+/* --- Bottom Status Micro-Badges (Left) + Integrated SHD Credits (Right) --- */
+.footer-row {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    width: 352dp;
+    min-height: 22dp;
+    margin-top: 5dp;
+}
+
+.badge-group {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    flex: 1;
+}
+
+.vitals-credits {
+    display: flex;
+    align-items: center;
+    flex-shrink: 0;
+    margin-left: 6dp;
+}
+
+.vcr-delta {
+    margin-right: 4dp;
+    padding: 1.5dp 5dp;
+    font-size: 11dp;
+    font-weight: 600;
+    background-color: rgba(10, 14, 20, 175);
+    font-effect: shadow(1px 1px rgba(0, 0, 0, 210));
+}
+
+.vcr-delta.pos {
+    color: #5CF29A;
+    border-left: 2dp #42E882;
+}
+
+.vcr-delta.neg {
+    color: #FF786E;
+    border-left: 2dp #FF4A3D;
+}
+
+.vcr-pill {
+    display: flex;
+    align-items: center;
+    padding: 1.5dp 7dp 1.5dp 6dp;
+    background-color: rgba(14, 18, 26, 172);
+    border-right: 2.5dp #FF9426;
+    border-top: 1dp rgba(255, 255, 255, 42);
+    border-bottom: 1dp rgba(0, 0, 0, 145);
+}
+
+.vcr-cur {
+    margin-right: 3dp;
+    font-size: 13.5dp;
+    font-weight: 600;
+    color: #FFAA3E;
+    font-effect: shadow(1px 1px rgba(0, 0, 0, 225));
+}
+
+.vcr-val {
+    font-size: 15.5dp;
+    font-weight: 600;
+    letter-spacing: 0.5dp;
+    color: #F6FAFE;
+    font-effect: shadow(1px 1px rgba(0, 0, 0, 230));
+}
+
+.buff-badge {
+    display: flex;
+    box-sizing: border-box;
+    align-items: center;
+    flex-shrink: 0;
+    height: 22dp;
+    padding: 0dp 7dp;
+    margin-right: 4dp;
+    margin-bottom: 3dp;
+    white-space: nowrap;
+    border-bottom: 1.5dp rgba(0, 0, 0, 125);
+}
+
+.buff-k {
+    font-size: 12.5dp;
+    font-weight: bold;
+    color: #FFFFFF;
+    white-space: nowrap;
+    font-effect: shadow(1px 1px rgba(0, 0, 0, 165));
+}
+
+.buff-v {
+    margin-left: 4dp;
+    font-size: 12.5dp;
+    font-weight: 600;
+    color: #FFFFFF;
+    white-space: nowrap;
+    font-effect: shadow(1px 1px rgba(0, 0, 0, 165));
+}
+
+.buff-blue {
+    background-color: rgba(42, 160, 248, 225);
+}
+
+.buff-green {
+    background-color: rgba(42, 198, 108, 225);
+}
+
+.buff-orange {
+    background-color: rgba(255, 130, 20, 232);
+}
+
+.buff-alert {
+    background-color: rgba(235, 52, 42, 235);
+}
+
+.ecco-badges {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    width: 352dp;
+    margin-top: 2dp;
+}
+
+.buff-rune {
+    background-color: rgba(128, 92, 235, 220);
+}
+
+.buff-rtd {
+    background-color: rgba(235, 138, 24, 224);
+}
+
+/* --- HEV Environmental Hazard Status Warning Icons --- */
+.hev-hazards {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    width: 352dp;
+    margin-top: 3dp;
+}
+
+.hev-chip {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    box-sizing: border-box;
+    height: 21dp;
+    margin-right: 4dp;
+    margin-bottom: 3dp;
+    padding: 0dp 6dp 0dp 5dp;
+    background-color: rgba(14, 18, 26, 178);
+    border-left: 2.5dp #FF8C1E;
+    border-top: 1dp rgba(255, 255, 255, 38);
+    border-bottom: 1dp rgba(0, 0, 0, 145);
+}
+
+.hev-ico {
+    display: block;
+    width: 14dp;
+    height: 14dp;
+    margin-right: 4dp;
+    flex-shrink: 0;
+    image-color: #FF9426;
+}
+
+.hev-lbl {
+    font-size: 12.5dp;
+    font-weight: 700;
+    letter-spacing: 0.6dp;
+    color: #F4F8FC;
+    white-space: nowrap;
+    font-effect: shadow(1px 1px rgba(0, 0, 0, 230));
+}
+
+.hev-chip.haz-burn { border-left-color: #FF5722; }
+.hev-chip.haz-burn .hev-ico { image-color: #FF6B3D; }
+.hev-chip.haz-burn .hev-lbl { color: #FFB399; }
+
+.hev-chip.haz-freeze { border-left-color: #5AD2FF; }
+.hev-chip.haz-freeze .hev-ico { image-color: #6CE0FF; }
+.hev-chip.haz-freeze .hev-lbl { color: #C2F2FF; }
+
+.hev-chip.haz-shock { border-left-color: #FFD60A; }
+.hev-chip.haz-shock .hev-ico { image-color: #FFE042; }
+.hev-chip.haz-shock .hev-lbl { color: #FFF1A8; }
+
+.hev-chip.haz-drown { border-left-color: #38A8FF; }
+.hev-chip.haz-drown .hev-ico { image-color: #58BCFF; }
+.hev-chip.haz-drown .hev-lbl { color: #BDE3FF; }
+
+.hev-chip.haz-gas { border-left-color: #B8E636; }
+.hev-chip.haz-gas .hev-ico { image-color: #C8F24A; }
+.hev-chip.haz-gas .hev-lbl { color: #E2FA9E; }
+
+.hev-chip.haz-poison { border-left-color: #4CD964; }
+.hev-chip.haz-poison .hev-ico { image-color: #5EE878; }
+.hev-chip.haz-poison .hev-lbl { color: #B8FFC5; }
+
+.hev-chip.haz-rad { border-left-color: #FFCC00; }
+.hev-chip.haz-rad .hev-ico { image-color: #FFD633; }
+.hev-chip.haz-rad .hev-lbl { color: #FFEEA3; }
+
+.hev-chip.haz-acid { border-left-color: #9EF01A; }
+.hev-chip.haz-acid .hev-ico { image-color: #B2FA3E; }
+.hev-chip.haz-acid .hev-lbl { color: #DCFFA6; }

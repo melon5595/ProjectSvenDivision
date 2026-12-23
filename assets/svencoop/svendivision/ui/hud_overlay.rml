@@ -1,0 +1,88 @@
+<rml>
+<head>
+    <title>SvenDivision Tactical Overlay</title>
+    <link type="text/rcss" href="hud_overlay.rcss" />
+</head>
+<body>
+    <!-- 3D World Teammate & PvP Rogue Nameplate Pool (16 Slots) -->
+    <div id="tm3d-0" class="tm3d-tag hidden"></div>
+    <div id="tm3d-1" class="tm3d-tag hidden"></div>
+    <div id="tm3d-2" class="tm3d-tag hidden"></div>
+    <div id="tm3d-3" class="tm3d-tag hidden"></div>
+    <div id="tm3d-4" class="tm3d-tag hidden"></div>
+    <div id="tm3d-5" class="tm3d-tag hidden"></div>
+    <div id="tm3d-6" class="tm3d-tag hidden"></div>
+    <div id="tm3d-7" class="tm3d-tag hidden"></div>
+    <div id="tm3d-8" class="tm3d-tag hidden"></div>
+    <div id="tm3d-9" class="tm3d-tag hidden"></div>
+    <div id="tm3d-10" class="tm3d-tag hidden"></div>
+    <div id="tm3d-11" class="tm3d-tag hidden"></div>
+    <div id="tm3d-12" class="tm3d-tag hidden"></div>
+    <div id="tm3d-13" class="tm3d-tag hidden"></div>
+    <div id="tm3d-14" class="tm3d-tag hidden"></div>
+    <div id="tm3d-15" class="tm3d-tag hidden"></div>
+
+    <!-- 3D World Monster Overhead Nameplate Pool (sdiv_world_mob_name 1) -->
+    <div id="mobname-0" class="mob3d-name hidden"></div>
+    <div id="mobname-1" class="mob3d-name hidden"></div>
+    <div id="mobname-2" class="mob3d-name hidden"></div>
+    <div id="mobname-3" class="mob3d-name hidden"></div>
+    <div id="mobname-4" class="mob3d-name hidden"></div>
+    <div id="mobname-5" class="mob3d-name hidden"></div>
+    <div id="mobname-6" class="mob3d-name hidden"></div>
+    <div id="mobname-7" class="mob3d-name hidden"></div>
+
+    <!-- Top-Left: Division 2 Minimap Range Label & Unified Info Rail (Map + Conflict + Target + Objectives + Notify) -->
+    <div id="radar-range-slot"></div>
+    <div id="radar-info-slot"></div>
+
+    <!-- Mid-Left: Division 2 Frosted Interactive CTextMenu (ShowMenu) -->
+    <div id="textmenu-slot"></div>
+
+    <!-- Mid-Left: Division 2 Squad Vote Card (VoteMenu / EndVote) -->
+    <div id="vote-slot"></div>
+
+    <!-- Dynamic Left-of-Vitals Target Info Scanner (Players / NPC / Breakables, sdiv_target_pos 0) -->
+    <div id="target-side-slot"></div>
+
+    <!-- Mid-Left: Auxiliary HudBus Telemetry (GhostObserver / Breakables / InvList / Pets / Status) -->
+    <div id="aux-slot"></div>
+
+    <!-- Lower-Left: NullplayWeapon Division 2 Gear Card / Live Skill Telemetry -->
+    <div id="weapon-telemetry-slot"></div>
+
+    <!-- Top-Center: ISAC Transmission / SHD Level Up / Emergency Roulette & AdminSay -->
+    <div id="isac-banner-slot"></div>
+
+    <!-- Upper-Center: HUD_PRINTCENTER Holographic Alert (Full UTF-8 Chinese Support) -->
+    <div id="center-print-slot"></div>
+
+    <!-- Top-Center: Division 2 Frameless Golden Named-Boss Bar + Top3 DPS -->
+    <div id="boss-slot"></div>
+
+    <!-- Unified Division 2 HitFeedback Target Bar (sdiv_hit_pos 0/1/2/3) -->
+    <div id="hit-slot"></div>
+
+    <!-- Top-Right: Flat 2D Division 2 Animated XP Bar + Killstreak + Combat/Support Feed -->
+    <div id="xp-slot"></div>
+
+    <!-- Bottom-Left: Division 2 Dual-State Chatbox (SayText + HUD_PRINTTALK) -->
+    <div id="chat-slot"></div>
+    <div id="chat-ctx-slot"></div>
+
+    <!-- Bottom-Left (Below Chat): Division 2 Pickup Feed (Weapons / Ammo / Armor / Medkit) -->
+    <div id="pickup-slot"></div>
+
+    <!-- Bottom-Right: Division 2 Squad Roster (2D Teammate Level / Armor / Health / Distance) -->
+    <div id="squad-slot"></div>
+
+    <!-- Center Fullscreen Overlay: Division 2 Tactical Scoreboard (Tab / +showscores) -->
+    <div id="scoreboard-slot"></div>
+
+    <!-- Hold-Alt / Scoreboard Holographic Cursor -->
+    <div id="tmenu-cursor" class="hidden">
+        <div class="tcur-ring"></div>
+        <div class="tcur-dot"></div>
+    </div>
+</body>
+</rml>

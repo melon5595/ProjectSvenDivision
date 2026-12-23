@@ -1,0 +1,29 @@
+<rml>
+<head>
+    <title>SvenDivision Weapon Selector</title>
+    <link type="text/rcss" href="hud_wpnsel.rcss" />
+</head>
+<body>
+    <div id="wpn-selector-slot">
+        <div class="wsel-wrap">
+            <div class="wsel-slots">
+                <div id="wsel-tab-0" class="wsel-slot-tab empty"><span class="wsel-slot-num">1</span><span id="wsel-b-0" class="wsel-slot-badge hidden"></span></div>
+                <div id="wsel-tab-1" class="wsel-slot-tab empty"><span class="wsel-slot-num">2</span><span id="wsel-b-1" class="wsel-slot-badge hidden"></span></div>
+                <div id="wsel-tab-2" class="wsel-slot-tab empty"><span class="wsel-slot-num">3</span><span id="wsel-b-2" class="wsel-slot-badge hidden"></span></div>
+                <div id="wsel-tab-3" class="wsel-slot-tab empty"><span class="wsel-slot-num">4</span><span id="wsel-b-3" class="wsel-slot-badge hidden"></span></div>
+                <div id="wsel-tab-4" class="wsel-slot-tab empty"><span class="wsel-slot-num">5</span><span id="wsel-b-4" class="wsel-slot-badge hidden"></span></div>
+                <div id="wsel-tab-5" class="wsel-slot-tab empty"><span class="wsel-slot-num">6</span><span id="wsel-b-5" class="wsel-slot-badge hidden"></span></div>
+                <div id="wsel-tab-6" class="wsel-slot-tab empty"><span class="wsel-slot-num">7</span><span id="wsel-b-6" class="wsel-slot-badge hidden"></span></div>
+                <div id="wsel-tab-7" class="wsel-slot-tab empty"><span class="wsel-slot-num">8</span><span id="wsel-b-7" class="wsel-slot-badge hidden"></span></div>
+                <div id="wsel-tab-8" class="wsel-slot-tab empty"><span class="wsel-slot-num">9</span><span id="wsel-b-8" class="wsel-slot-badge hidden"></span></div>
+                <div id="wsel-tab-9" class="wsel-slot-tab empty"><span class="wsel-slot-num">0</span><span id="wsel-b-9" class="wsel-slot-badge hidden"></span></div>
+            </div>
+            <div id="wsel-grid" class="wsel-grid"></div>
+            <div id="wsel-foot" class="wsel-foot">
+                <span id="wsel-foot-pos" class="wsel-foot-pos"></span>
+                <span id="wsel-foot-hint" class="wsel-foot-hint"></span>
+            </div>
+        </div>
+    </div>
+</body>
+</rml>

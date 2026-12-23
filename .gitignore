@@ -1,0 +1,25 @@
+# Build outputs & IDE artifacts
+build/
+build-*/
+out/
+dist/
+.vs/
+.vscode/
+*.user
+*.suo
+*.pdb
+*.ilk
+*.exp
+*.lib
+*.obj
+*.log
+
+# Local machine overrides & internal development notes
+local_paths.cmake
+config.local.json
+AGENTS.md
+docs/
+
+# Vendored third-party downloads (keep third_party/README.md tracked)
+third_party/*
+!third_party/README.md

@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "enabled": true,
+  "renderBackend": "auto",
+  "motion": {
+    "tiltStrength": 1.0,
+    "swayStrength": 1.0,
+    "springStiffness": 180.0,
+    "springDamping": 22.0
+  },
+  "modules": {
+    "vitals3d": true,
+    "crosshairAmmo": true,
+    "isacFeed": true,
+    "serverBridge": true
+  },
+  "theme": {
+    "accentPrimary": "#FF7A00",
+    "accentAlert": "#FF3B30",
+    "accentArmor": "#33C3FF",
+    "accentHeal": "#4CD964"
+  }
+}

@@ -1,0 +1,39 @@
+<rml>
+<head>
+    <title>SvenDivision HUD Customizer</title>
+    <link type="text/rcss" href="hud_menu.rcss" />
+</head>
+<body>
+    <div id="drag-overlay"></div>
+
+    <!-- Compact floating toolbar shown whenever the left drawer is collapsed -->
+    <div id="drag-toolbar" class="hidden">
+        <div id="dtb-label" class="dtb-label">自由拖拽布局中 · 拖框移动 / 滚轮缩放</div>
+        <div id="dtb-bridge-toggle" class="dtb-btn bridge hidden" data-act="drag_bridge_toggle">+ 桥接模块</div>
+        <div id="dtb-expand" class="dtb-btn" data-act="drawer_expand">展开面板</div>
+        <div id="dtb-exit-drag" class="dtb-btn warn" data-act="drag_toggle">退出拖拽</div>
+    </div>
+
+    <div id="menu-drawer" class="glass-tile">
+        <img class="frosted-bg" src="$backdrop_blur" />
+        <div class="drawer-stripe"></div>
+        <div class="drawer-inner">
+            <div class="drawer-header">
+                <div class="drawer-kicker">
+                    <div class="drawer-diamond"></div>
+                    <span>SHD // TACTICAL HUD CONFIG</span>
+                </div>
+                <div class="drawer-title">SVENDIVISION v0.9.19</div>
+                <div id="drawer-hint" class="drawer-hint">HOME / ESC 开关面板  ·  拖拽与面板可独立收展</div>
+            </div>
+            <div id="menu-drawer-top"></div>
+            <div id="menu-scroll"></div>
+        </div>
+    </div>
+
+    <div id="shd-cursor">
+        <div class="cursor-ring"></div>
+        <div class="cursor-dot"></div>
+    </div>
+</body>
+</rml>

@@ -1,0 +1,133 @@
+<rml>
+<head>
+    <title>SvenDivision Division2 HUD</title>
+    <link type="text/rcss" href="hud_vitals.rcss" />
+</head>
+<body data-model="vitals">
+    <div id="hud-anchor" data-style-left="anchor_left" data-style-top="anchor_top">
+        <div id="div2-cluster" data-style-transform="motion_transform" data-class-critical="low_health">
+
+            <!-- Top Row 1: Thick Division 2 Armor Bar (10 White + Compressed Blue Barcode Bonus Segments) -->
+            <div id="armor-row" class="armor-row"></div>
+
+            <!-- Top Row 2: Division 2 Orange Health Strip + Green Over-Health Extension -->
+            <div class="health-track">
+                <div class="health-trail" data-style-width="trail_pct + '%'"></div>
+                <div class="health-fill" data-class-critical="low_health" data-style-width="health_pct + '%'"></div>
+                <div class="health-over" data-if="has_over_health" data-style-left="health_pct + '%'" data-style-width="over_health_pct + '%'"></div>
+            </div>
+
+            <!-- Modular Frosted-Glass Tile Grid: Left Weapon Tile | Top-Right (HP|AP) + 4dp Gap + Bottom-Right (FL|SPD) -->
+            <div class="tiles-row">
+
+                <!-- Left Large Tile: Weapon Primary + Secondary Ammo (82dp) -->
+                <div class="glass-tile tile-weapon">
+                    <img class="frosted-bg" src="$backdrop_blur" />
+                    <div class="shd-brk tl"></div>
+                    <div class="shd-brk tr"></div>
+                    <div class="shd-brk bl"></div>
+                    <div class="shd-brk br"></div>
+                    <div class="tile-inner tile-weapon-inner">
+                        <div class="mag-gauge">
+                            <div class="mag-gauge-fill" data-class-low="low_ammo" data-style-height="clip_pct + '%'"></div>
+                            <div class="mag-gauge-ticks">
+                                <div class="mtick"></div>
+                                <div class="mtick"></div>
+                                <div class="mtick"></div>
+                                <div class="mtick"></div>
+                                <div class="mtick"></div>
+                                <div class="mtick"></div>
+                            </div>
+                        </div>
+
+                        <div class="col-ammo">
+                            <div class="ammo-clip" data-class-low="low_ammo">{{ clip_text }}</div>
+                            <div class="ammo-reserve" data-if="reserve_text != ''">{{ reserve_text }}</div>
+                        </div>
+
+                        <div class="col-alt" data-class-active="has_alt_ammo" data-class-compact="has_alt_ammo && has_firemode">
+                            <div class="alt-block" data-if="has_alt_ammo || !has_firemode">
+                                <div class="alt-value">{{ alt_text }}</div>
+                                <div class="alt-reserve" data-if="has_alt_reserve">{{ alt_reserve_text }}</div>
+                                <div class="alt-tag" data-if="has_alt_ammo && !has_alt_reserve">ALT</div>
+                            </div>
+                            <div class="fm-inline" data-if="has_firemode" data-class-flash="firemode_flash">
+                                <div class="fm-inline-pips">
+                                    <div class="fm-ipip" data-class-on="firemode_pips >= 1"></div>
+                                    <div class="fm-ipip" data-class-on="firemode_pips >= 2"></div>
+                                    <div class="fm-ipip" data-class-on="firemode_pips >= 3"></div>
+                                </div>
+                                <div class="fm-inline-lbl">{{ firemode_label }}</div>
+                                <div class="fm-inline-key" data-if="firemode_flash">E+R</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Right Column: Top Bar (39dp) + 4dp Air Gap + Bottom Bar (39dp) == 82dp exact -->
+                <div class="tiles-right-col">
+                    <!-- Top-Right Single Tile: HP | AP (no air gap between HP and AP) -->
+                    <div class="glass-tile tile-bar tile-bar-top">
+                        <img class="frosted-bg" src="$backdrop_blur" />
+                        <div class="tile-inner bar-inner">
+                            <div class="bar-half bar-left" data-class-green="slot0.accent == 'green'" data-class-blue="slot0.accent == 'blue'" data-class-orange="slot0.accent == 'orange'" data-class-alert="slot0.accent == 'alert'">
+                                <span class="cell-tag">{{ slot0.tag }}</span>
+                                <span class="cell-val">{{ slot0.value }}</span>
+                            </div>
+                            <div class="bar-half bar-right" data-class-green="slot1.accent == 'green'" data-class-blue="slot1.accent == 'blue'" data-class-orange="slot1.accent == 'orange'" data-class-alert="slot1.accent == 'alert'">
+                                <span class="cell-tag">{{ slot1.tag }}</span>
+                                <span class="cell-val">{{ slot1.value }}</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Bottom-Right Single Tile: FL | SPD (aligned cleanly to bottom of weapon tile) -->
+                    <div class="glass-tile tile-bar">
+                        <img class="frosted-bg" src="$backdrop_blur" />
+                        <div class="tile-inner bar-inner">
+                            <div class="bar-half bar-left" data-class-green="slot2.accent == 'green'" data-class-blue="slot2.accent == 'blue'" data-class-orange="slot2.accent == 'orange'" data-class-alert="slot2.accent == 'alert'">
+                                <span class="cell-tag">{{ slot2.tag }}</span>
+                                <span class="cell-val">{{ slot2.value }}</span>
+                            </div>
+                            <div class="bar-half bar-right" data-class-green="slot3.accent == 'green'" data-class-blue="slot3.accent == 'blue'" data-class-orange="slot3.accent == 'orange'" data-class-alert="slot3.accent == 'alert'">
+                                <span class="cell-tag">{{ slot3.tag }}</span>
+                                <span class="cell-val">{{ slot3.value }}</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+
+            <!-- Bottom Status Micro-Badges (Left) + Integrated Ecco SHD Credits (Right) -->
+            <div class="footer-row">
+                <div class="badge-group">
+                    <div class="buff-badge buff-blue" data-if="has_over_armor">
+                        <span class="buff-k">AP</span>
+                        <span class="buff-v">{{ over_armor_text }}</span>
+                    </div>
+                    <div class="buff-badge buff-green" data-if="has_over_health">
+                        <span class="buff-k">HP</span>
+                        <span class="buff-v">{{ over_health_text }}</span>
+                    </div>
+                    <div class="buff-badge buff-orange" data-if="flashlight_on">
+                        <span class="buff-k">FL</span>
+                    </div>
+                    <div class="buff-badge buff-alert" data-if="low_health">
+                        <span class="buff-k">CRIT</span>
+                    </div>
+                    <div class="buff-badge buff-alert" data-if="low_ammo">
+                        <span class="buff-k">AMMO</span>
+                    </div>
+                </div>
+                <div id="vitals-credits" class="vitals-credits"></div>
+            </div>
+            <!-- HEV Environmental Hazard Status Icons (Burn / Freeze / Shock / Drown / Gas / Poison / Rad / Acid) -->
+            <div id="hev-hazards" class="hev-hazards"></div>
+            <!-- Dedicated Full-Width Auto-Wrapping Row for Ecco Rune / RTD Buff Badges -->
+            <div id="ecco-badges" class="ecco-badges"></div>
+
+        </div>
+    </div>
+</body>
+</rml>
