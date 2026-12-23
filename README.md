@@ -8,10 +8,10 @@
 
 > [!NOTE]
 > **关于本项目 / Project Background & Disclosure**  
-> - **纯 AI 编码实现**：本项目是一个实验性作品，绝大部分 C++、GLSL、RML/RCSS 代码均由 **Gemini** 编写。源码在工程架构、编码规范或边界处理上可能存在不够标准的地方，恳请各位开发者与玩家海涵，也非常欢迎提交 Issue 或 PR 一起改进。  
+> - **纯 AI 编码实现**：本项目是一个实验性作品，绝大部分 C++、GLSL、RML/RCSS 代码均由 **Gemini** 编写。源码在工程架构、编码规范或边界处理上可能存在不够标准的地方，望海涵。  
 > - **缘起与设计说明**：`ProjectSvenDivision` 最初的出发点是给自己服务器做的一款客户端 UI 增强插件；在搭建过程中想到其他玩家或许也会喜欢这种《全境封锁 2》风格的 HUD，于是逐步做了通用化改造，让它在任意原版/第三方服务器都能直接使用。不过其中仍保留了一部分原本面向服务器定制的扩展设计（例如「服务端桥接」相关的 UI 模块），因此整体插件在部分功能形态或细节上可能会显得有些“奇怪”或特别，特此说明，望知晓与谅解。
 >
-> *This is an experimental AI-driven project where virtually all code was written by **Gemini**, so code structure or conventions may not follow strict production standards—feedback and PRs are warmly welcome. It also originally started as a custom client HUD enhancement for a personal server before being generalized for any vanilla/third-party server; because some server-oriented features (such as the Server Bridge UI modules) were retained, a few parts of the plugin may feel slightly unconventional or quirky. Thank you for understanding!*
+> *This is an experimental AI-driven project where virtually all code was written by **Gemini**, so code structure or conventions may not follow strict production. It also originally started as a custom client HUD enhancement for a custom server before being generalized for any vanilla/third-party server; because some server-oriented features (such as the Server Bridge UI modules) were retained, a few parts of the plugin may feel slightly unconventional or quirky. Thank you for understanding*
 
 ---
 
