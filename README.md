@@ -29,7 +29,7 @@
 
 ## 预览截图 / Screenshots
 
-> *(发布后可将游戏实机截图拖拽到 GitHub Issue 框获取图片外链并贴于此处：主 HUD / 计分板 / 武器选择栏 / 聊天框拖选与右键复制 / Home 配置抽屉)*
+<img width="2560" height="1440" alt="image" src="https://github.com/user-attachments/assets/0b5912ed-a745-483f-94b4-2c366aa9af70" />
 
 ---
 
