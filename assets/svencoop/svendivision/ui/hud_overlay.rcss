@@ -4031,7 +4031,6 @@ body {
     color: #FFBE73;
     white-space: nowrap;
     overflow: hidden;
-    text-overflow: ellipsis;
 }
 
 .chat-ctx-btn {

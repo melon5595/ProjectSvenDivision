@@ -23,6 +23,41 @@ pfnUserMsgHook g_origShowMenu = nullptr;
 pfnUserMsgHook g_origVoteMenu = nullptr;
 pfnUserMsgHook g_origEndVote = nullptr;
 
+// Pre-promotion base handlers (e.g. client.dll) + re-entrancy guards so promoting our UserMsg hooks
+// above plugins that hook after HUD_Init (such as CaptionMod when listed earlier in plugins.lst)
+// can NEVER cause infinite recursion when that plugin forwards to its saved next pointer.
+pfnUserMsgHook g_baseHudText = nullptr;
+pfnUserMsgHook g_baseHudTextPro = nullptr;
+pfnUserMsgHook g_baseTextMsg = nullptr;
+pfnUserMsgHook g_baseShowMenu = nullptr;
+pfnUserMsgHook g_baseVoteMenu = nullptr;
+pfnUserMsgHook g_baseEndVote = nullptr;
+
+bool g_inHudText = false;
+bool g_inHudTextPro = false;
+bool g_inTextMsg = false;
+bool g_inShowMenu = false;
+bool g_inVoteMenu = false;
+bool g_inEndVote = false;
+
+struct ScopedReentryGuard {
+    bool& flag;
+    explicit ScopedReentryGuard(bool& f) : flag(f) { flag = true; }
+    ~ScopedReentryGuard() { flag = false; }
+};
+
+void PromoteTextMsgHook(const char* name, pfnUserMsgHook myFn, pfnUserMsgHook& origFn, pfnUserMsgHook& baseFn) {
+    if (!g_pMetaHookAPI || !myFn) return;
+    pfnUserMsgHook cur = g_pMetaHookAPI->HookUserMsg(name, myFn);
+    if (!cur || cur == myFn) return;
+    if (!baseFn) {
+        baseFn = origFn;
+    }
+    origFn = cur;
+    Log("Promoted UserMsg hook '%s' above later plugin (%p -> base %p) for plugins.lst order independence.\n",
+        name, reinterpret_cast<void*>(cur), reinterpret_cast<void*>(baseFn));
+}
+
 std::string ReadZStringAt(const uint8_t* data, int size, int& pos) {
     std::string out;
     while (pos < size) {
@@ -221,14 +256,26 @@ int HandleHudTextCommon(const char* pszName, int iSize, void* pbuf, pfnUserMsgHo
 }
 
 int MsgFunc_HudText(const char* pszName, int iSize, void* pbuf) {
+    if (g_inHudText) {
+        return g_baseHudText ? g_baseHudText(pszName, iSize, pbuf) : 1;
+    }
+    ScopedReentryGuard guard(g_inHudText);
     return HandleHudTextCommon(pszName, iSize, pbuf, g_origHudText);
 }
 
 int MsgFunc_HudTextPro(const char* pszName, int iSize, void* pbuf) {
+    if (g_inHudTextPro) {
+        return g_baseHudTextPro ? g_baseHudTextPro(pszName, iSize, pbuf) : 1;
+    }
+    ScopedReentryGuard guard(g_inHudTextPro);
     return HandleHudTextCommon(pszName, iSize, pbuf, g_origHudTextPro);
 }
 
 int MsgFunc_TextMsg(const char* pszName, int iSize, void* pbuf) {
+    if (g_inTextMsg) {
+        return g_baseTextMsg ? g_baseTextMsg(pszName, iSize, pbuf) : 1;
+    }
+    ScopedReentryGuard guard(g_inTextMsg);
     if (pbuf && iSize >= 2) {
         const auto* bytes = static_cast<const uint8_t*>(pbuf);
         const int dest = static_cast<int>(bytes[0]);
@@ -299,6 +346,10 @@ int MsgFunc_TextMsg(const char* pszName, int iSize, void* pbuf) {
 }
 
 int MsgFunc_ShowMenu(const char* pszName, int iSize, void* pbuf) {
+    if (g_inShowMenu) {
+        return g_baseShowMenu ? g_baseShowMenu(pszName, iSize, pbuf) : 1;
+    }
+    ScopedReentryGuard guard(g_inShowMenu);
     if (!pbuf || iSize < 4) {
         return g_origShowMenu ? g_origShowMenu(pszName, iSize, pbuf) : 1;
     }
@@ -334,6 +385,10 @@ int MsgFunc_ShowMenu(const char* pszName, int iSize, void* pbuf) {
 }
 
 int MsgFunc_VoteMenu(const char* pszName, int iSize, void* pbuf) {
+    if (g_inVoteMenu) {
+        return g_baseVoteMenu ? g_baseVoteMenu(pszName, iSize, pbuf) : 1;
+    }
+    ScopedReentryGuard guard(g_inVoteMenu);
     // Sven Co-op VoteMenu wire format (vgui_VotePanel.cpp:465):
     //   Byte voteType, String voteText, String yesText, String noText
     if (pbuf && iSize >= 2) {
@@ -358,6 +413,10 @@ int MsgFunc_VoteMenu(const char* pszName, int iSize, void* pbuf) {
 }
 
 int MsgFunc_EndVote(const char* pszName, int iSize, void* pbuf) {
+    if (g_inEndVote) {
+        return g_baseEndVote ? g_baseEndVote(pszName, iSize, pbuf) : 1;
+    }
+    ScopedReentryGuard guard(g_inEndVote);
     SystemUiRouter::Instance().HandleEndVote(GetHudState().elapsedTime);
     return g_origEndVote ? g_origEndVote(pszName, iSize, pbuf) : 1;
 }
@@ -400,17 +459,26 @@ bool DispatchHudTextMessage(const RawHudTextMessage& msg) {
 
 void InstallTextMsgHooks() {
     if (!g_pMetaHookAPI) return;
-    g_origHudText = g_pMetaHookAPI->HookUserMsg("HudText", MsgFunc_HudText);
-    g_origHudTextPro = g_pMetaHookAPI->HookUserMsg("HudTextPro", MsgFunc_HudTextPro);
-    g_origTextMsg = g_pMetaHookAPI->HookUserMsg("TextMsg", MsgFunc_TextMsg);
-    g_origShowMenu = g_pMetaHookAPI->HookUserMsg("ShowMenu", MsgFunc_ShowMenu);
-    g_origVoteMenu = g_pMetaHookAPI->HookUserMsg("VoteMenu", MsgFunc_VoteMenu);
-    g_origEndVote = g_pMetaHookAPI->HookUserMsg("EndVote", MsgFunc_EndVote);
+    g_origHudText = g_baseHudText = g_pMetaHookAPI->HookUserMsg("HudText", MsgFunc_HudText);
+    g_origHudTextPro = g_baseHudTextPro = g_pMetaHookAPI->HookUserMsg("HudTextPro", MsgFunc_HudTextPro);
+    g_origTextMsg = g_baseTextMsg = g_pMetaHookAPI->HookUserMsg("TextMsg", MsgFunc_TextMsg);
+    g_origShowMenu = g_baseShowMenu = g_pMetaHookAPI->HookUserMsg("ShowMenu", MsgFunc_ShowMenu);
+    g_origVoteMenu = g_baseVoteMenu = g_pMetaHookAPI->HookUserMsg("VoteMenu", MsgFunc_VoteMenu);
+    g_origEndVote = g_baseEndVote = g_pMetaHookAPI->HookUserMsg("EndVote", MsgFunc_EndVote);
     Log("HudText + TextMsg + ShowMenu + VoteMenu hooks installed (HudText=%p TextMsg=%p ShowMenu=%p VoteMenu=%p).\n",
         reinterpret_cast<void*>(g_origHudText),
         reinterpret_cast<void*>(g_origTextMsg),
         reinterpret_cast<void*>(g_origShowMenu),
         reinterpret_cast<void*>(g_origVoteMenu));
+}
+
+void PromoteTextMsgHooksIfNeeded() {
+    PromoteTextMsgHook("HudText", MsgFunc_HudText, g_origHudText, g_baseHudText);
+    PromoteTextMsgHook("HudTextPro", MsgFunc_HudTextPro, g_origHudTextPro, g_baseHudTextPro);
+    PromoteTextMsgHook("TextMsg", MsgFunc_TextMsg, g_origTextMsg, g_baseTextMsg);
+    PromoteTextMsgHook("ShowMenu", MsgFunc_ShowMenu, g_origShowMenu, g_baseShowMenu);
+    PromoteTextMsgHook("VoteMenu", MsgFunc_VoteMenu, g_origVoteMenu, g_baseVoteMenu);
+    PromoteTextMsgHook("EndVote", MsgFunc_EndVote, g_origEndVote, g_baseEndVote);
 }
 
 void ResetTextMsgState() {

@@ -5,7 +5,7 @@ cmake_policy(SET CMP0091 NEW)
 # 必须在 project() 之前设置
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
-project(ProjectSvenDivision VERSION 0.1.0 LANGUAGES C CXX)
+project(ProjectSvenDivision VERSION 0.9.20 LANGUAGES C CXX)
 
 if(NOT WIN32)
     message(FATAL_ERROR "ProjectSvenDivision only supports Windows (Win32 / x86).")

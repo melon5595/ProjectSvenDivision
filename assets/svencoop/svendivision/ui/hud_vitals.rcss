@@ -58,6 +58,10 @@ body {
 }
 
 .armor-row.ultradense .armor-cell {
+    margin-right: 2dp;
+}
+
+.armor-row.barcode .armor-cell {
     margin-right: 1.5dp;
 }
 
@@ -91,6 +95,10 @@ body {
 
 .armor-row.hit .armor-cell-fill {
     background-color: #FFFFFF;
+}
+
+.armor-row.hit .armor-cell-fill.bonus {
+    background-color: #7CE0FF;
 }
 
 /* --- Top Row 2: Division 2 Orange Health Strip + Green Over-Health Extension --- */

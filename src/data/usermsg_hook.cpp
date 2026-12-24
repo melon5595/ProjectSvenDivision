@@ -50,6 +50,8 @@ pfnUserMsgHook g_origScoreInfo = nullptr;
 pfnUserMsgHook g_origSetFov = nullptr;
 pfnUserMsgHook g_origInitHud = nullptr;
 pfnUserMsgHook g_origSayText = nullptr;
+pfnUserMsgHook g_baseSayText = nullptr;
+bool g_inSayText = false;
 pfnUserMsgHook g_origCustSpr = nullptr;
 pfnUserMsgHook g_origNumDisplay = nullptr;
 pfnUserMsgHook g_origUpdateNum = nullptr;
@@ -745,6 +747,14 @@ int MsgFunc_InitHUD(const char* pszName, int iSize, void* pbuf) {
 }
 
 int MsgFunc_SayText(const char* pszName, int iSize, void* pbuf) {
+    if (g_inSayText) {
+        return g_baseSayText ? g_baseSayText(pszName, iSize, pbuf) : 1;
+    }
+    struct SayGuard {
+        bool& f;
+        explicit SayGuard(bool& flag) : f(flag) { f = true; }
+        ~SayGuard() { f = false; }
+    } guard(g_inSayText);
     // Pass-through spy for Sven Co-op ClientDisconnect broadcast ("- <name> has left the game\n")
     // AND Division 2 Dual-State Chatbox takeover (sdiv_chat 1) with full console log mirroring!
     if (pbuf && iSize >= 3) {
@@ -1004,7 +1014,7 @@ void InstallUserMsgHooks() {
     g_origScoreInfo = g_pMetaHookAPI->HookUserMsg("ScoreInfo", MsgFunc_ScoreInfo);
     g_origSetFov = g_pMetaHookAPI->HookUserMsg("SetFOV", MsgFunc_SetFOV);
     g_origInitHud = g_pMetaHookAPI->HookUserMsg("InitHUD", MsgFunc_InitHUD);
-    g_origSayText = g_pMetaHookAPI->HookUserMsg("SayText", MsgFunc_SayText);
+    g_origSayText = g_baseSayText = g_pMetaHookAPI->HookUserMsg("SayText", MsgFunc_SayText);
     g_origCustSpr = g_pMetaHookAPI->HookUserMsg("CustSpr", MsgFunc_CustSpr);
     g_origNumDisplay = g_pMetaHookAPI->HookUserMsg("NumDisplay", MsgFunc_NumDisplay);
     g_origUpdateNum = g_pMetaHookAPI->HookUserMsg("UpdateNum", MsgFunc_UpdateNum);
@@ -1015,6 +1025,19 @@ void InstallUserMsgHooks() {
     g_origVoiceMask = g_pMetaHookAPI->HookUserMsg("VoiceMask", MsgFunc_VoiceMask);
     g_origReqState = g_pMetaHookAPI->HookUserMsg("ReqState", MsgFunc_ReqState);
     DebugLog("Sven Co-op UserMsg hooks installed.\n");
+}
+
+void PromoteUserMsgHooksIfNeeded() {
+    if (!g_pMetaHookAPI) return;
+    pfnUserMsgHook cur = g_pMetaHookAPI->HookUserMsg("SayText", MsgFunc_SayText);
+    if (cur && cur != MsgFunc_SayText) {
+        if (!g_baseSayText) {
+            g_baseSayText = g_origSayText;
+        }
+        g_origSayText = cur;
+        Log("Promoted UserMsg hook 'SayText' above later plugin (%p -> base %p) for plugins.lst order independence.\n",
+            reinterpret_cast<void*>(cur), reinterpret_cast<void*>(g_baseSayText));
+    }
 }
 
 void SyncEccoCreditsVisibility() {

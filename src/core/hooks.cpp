@@ -62,6 +62,10 @@ void Hook_HUD_Init() {
 
 int Hook_HUD_VidInit() {
     int res = g_exportfuncs.HUD_VidInit ? g_exportfuncs.HUD_VidInit() : 1;
+    // Ensure our UserMsg hooks (ShowMenu / HudText / TextMsg / SayText / VoteMenu) stay ahead of
+    // plugins that hook after our HUD_Init (e.g. CaptionMod when placed earlier in plugins.lst).
+    PromoteUserMsgHooksIfNeeded();
+    PromoteTextMsgHooksIfNeeded();
     ResetUserMsgState();
     ResetTextMsgState();
     UiHost::Instance().OnVidInit();
@@ -69,6 +73,12 @@ int Hook_HUD_VidInit() {
 }
 
 void Hook_HUD_Frame(double time) {
+    static bool s_promotedOnce = false;
+    if (!s_promotedOnce) {
+        s_promotedOnce = true;
+        PromoteUserMsgHooksIfNeeded();
+        PromoteTextMsgHooksIfNeeded();
+    }
     auto& state = GetHudState();
     int w = 0, h = 0;
     if (g_pMetaHookAPI) {
@@ -89,8 +99,9 @@ void Hook_HUD_Frame(double time) {
     // Smoothly decay trailing health & armor damage bars after a brief hold
     if (state.trailingHealth > static_cast<float>(state.health)) {
         float sinceHit = static_cast<float>(state.elapsedTime) - state.lastDamageTime;
-        if (sinceHit > 0.25f) {
-            float drop = 58.0f * dt;
+        if (sinceHit > 0.22f) {
+            float gap = state.trailingHealth - static_cast<float>(state.health);
+            float drop = (std::max)(68.0f, gap * 3.0f) * dt;
             state.trailingHealth = (std::max)(static_cast<float>(state.health), state.trailingHealth - drop);
         }
     } else {
@@ -100,7 +111,8 @@ void Hook_HUD_Frame(double time) {
     if (state.trailingArmor > static_cast<float>(state.armor)) {
         double sinceArmorHit = state.elapsedTime - state.lastArmorHitAt;
         if (sinceArmorHit > 0.22) {
-            float drop = 68.0f * dt;
+            float gap = state.trailingArmor - static_cast<float>(state.armor);
+            float drop = (std::max)(68.0f, gap * 3.0f) * dt;
             state.trailingArmor = (std::max)(static_cast<float>(state.armor), state.trailingArmor - drop);
         }
     } else {
@@ -416,11 +428,17 @@ int Hook_HUD_Key_Event(int down, int keynum, const char* pszCurrentBinding) {
 int Hook_HUD_Redraw(float time, int intermission) {
     auto& state = GetHudState();
     state.intermission = (intermission != 0);
+    ScoreboardTracker::Instance().SetIntermission(state.intermission);
+
+    // Sven Co-op's vanilla scoreboard is VGUI1 (TeamFortressViewport::ShowScoreBoard), opened directly
+    // inside client.dll::CHud::Redraw on `intermission` 0 -> 1 (and closed on 1 -> 0). Passing 0 while
+    // sdiv_scoreboard is active cleanly suppresses it with zero hardcoded offsets and 0ms hot-toggle!
+    const int passIntermission = IsScoreboardEnabled() ? 0 : intermission;
 
     int res = 1;
     {
         VanillaHudSuppressScope suppressVanilla;
-        res = g_exportfuncs.HUD_Redraw ? g_exportfuncs.HUD_Redraw(time, intermission) : 1;
+        res = g_exportfuncs.HUD_Redraw ? g_exportfuncs.HUD_Redraw(time, passIntermission) : 1;
     }
 
     // Render Division 2 HUD here (AFTER 3D scene blit, BEFORE SCR_DrawNotify / VGUI2 / Chinese IME popup / Scoreboard!)

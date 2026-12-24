@@ -20,6 +20,7 @@ struct RawHudTextMessage {
 };
 
 void InstallTextMsgHooks();
+void PromoteTextMsgHooksIfNeeded();
 void ResetTextMsgState();
 
 // Entry point for both live intercepted HudText and debug test commands

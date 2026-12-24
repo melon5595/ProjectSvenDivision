@@ -1233,16 +1233,38 @@ void UiHost::UpdateArmorBarDom(int armor, float trailingArmor, int baseArmor) {
 
     const float step = static_cast<float>(baseArmor) / 10.0f;
     const float maxShownArmor = (std::max)(static_cast<float>(armor), trailingArmor);
+    const float maxOverArmor = (std::max)(0.0f, maxShownArmor - static_cast<float>(baseArmor));
+    const float curOverArmor = (std::max)(0.0f, static_cast<float>(armor) - static_cast<float>(baseArmor));
+
+    // Authentic Division 2 live-elastic bonus armor barcode:
+    // - Bonus cell count scales dynamically with current/trailing over-armor (never leaves stale empty boxes)
+    // - Capped at 36 blue + 10 white = 46 bars with crisp 1.5dp gaps so adjacent bars never fuse on subpixels
+    // - Each blue cell spans (maxOverArmor / bonusSegCount), so steady-state bonus armor (even AP=125) is
+    //   100% solid blue with zero half-empty dark cell, while taking damage reveals the icy-blue trail on the right
+    //   and smoothly collapses the barcode inward as trailingArmor catches up!
+    constexpr int kMaxBonusSegs = 36;
     int bonusSegCount = 0;
-    if (maxShownArmor > static_cast<float>(baseArmor)) {
-        bonusSegCount = static_cast<int>(std::ceil((maxShownArmor - static_cast<float>(baseArmor)) / step));
-        bonusSegCount = std::clamp(bonusSegCount, 1, 20);
+    float bonusStep = step;
+    if (maxOverArmor > 0.01f) {
+        float exactBars = 0.0f;
+        const float tier1 = 15.0f * step; // +150 AP (10 AP / bar -> 1..15 bars)
+        const float tier2 = 55.0f * step; // +550 AP (30 AP / bar -> 15..28 bars)
+        if (maxOverArmor <= tier1) {
+            exactBars = maxOverArmor / step;
+        } else if (maxOverArmor <= tier2) {
+            exactBars = 15.0f + (maxOverArmor - tier1) / (3.0f * step);
+        } else {
+            exactBars = 28.0f + (maxOverArmor - tier2) / (10.0f * step);
+        }
+        bonusSegCount = std::clamp(static_cast<int>(std::lround(exactBars)), 1, kMaxBonusSegs);
+        bonusStep = maxOverArmor / static_cast<float>(bonusSegCount);
     }
     const int totalSegCount = 10 + bonusSegCount;
 
     if (renderedArmorSegCount_ != totalSegCount) {
         row->SetClass("dense", totalSegCount > 10 && totalSegCount <= 20);
-        row->SetClass("ultradense", totalSegCount > 20);
+        row->SetClass("ultradense", totalSegCount > 20 && totalSegCount <= 30);
+        row->SetClass("barcode", totalSegCount > 30);
         std::string rml;
         rml.reserve(static_cast<size_t>(totalSegCount) * 112);
         for (int i = 0; i < totalSegCount; ++i) {
@@ -1264,11 +1286,18 @@ void UiHost::UpdateArmorBarDom(int armor, float trailingArmor, int baseArmor) {
         renderedArmorTrails_.resize(static_cast<size_t>(count), -1);
     }
     for (int i = 0; i < count; ++i) {
-        float segStart = (i < 10)
-                             ? (static_cast<float>(i) * step)
-                             : (static_cast<float>(baseArmor) + static_cast<float>(i - 10) * step);
-        float fillPct = std::clamp((static_cast<float>(armor) - segStart) / step, 0.0f, 1.0f) * 100.0f;
-        float trailPct = std::clamp((maxShownArmor - segStart) / step, 0.0f, 1.0f) * 100.0f;
+        const bool isBonus = (i >= 10);
+        float fillPct = 0.0f;
+        float trailPct = 0.0f;
+        if (!isBonus) {
+            const float segStart = static_cast<float>(i) * step;
+            fillPct = std::clamp((static_cast<float>(armor) - segStart) / step, 0.0f, 1.0f) * 100.0f;
+            trailPct = std::clamp((maxShownArmor - segStart) / step, 0.0f, 1.0f) * 100.0f;
+        } else {
+            const float segStart = static_cast<float>(i - 10) * bonusStep;
+            fillPct = std::clamp((curOverArmor - segStart) / bonusStep, 0.0f, 1.0f) * 100.0f;
+            trailPct = std::clamp((maxOverArmor - segStart) / bonusStep, 0.0f, 1.0f) * 100.0f;
+        }
         int fillQ = static_cast<int>(std::lround(fillPct * 10.0f));
         int trailQ = static_cast<int>(std::lround(trailPct * 10.0f));
 

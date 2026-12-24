@@ -33,7 +33,7 @@
 
 ---
 
-## 1. 核心功能一览（当前版本：`v0.9.19`）
+## 1. 核心功能一览（当前版本：`v0.9.20`）
 
 ### 1.1 原生全服通用功能（任意 Sven Co-op 服务器开箱即用）
 
@@ -130,7 +130,7 @@ ProjectSvenDivision/
 ## 4. 玩家安装与卸载
 
 1. 确保本地 Sven Co-op 已安装 **[MetaHookSv](https://github.com/hzqst/MetaHookSv)**（推荐启用 `Renderer.dll` 以获得实时毛玻璃与队友描边效果）。
-2. 从 **[Releases](../../releases)** 下载最新 `ProjectSvenDivision-v0.9.19-win32.zip`，将压缩包内的 `svencoop` 文件夹直接解压合并到 Sven Co-op 游戏根目录：
+2. 从 **[Releases](../../releases)** 下载最新 `ProjectSvenDivision-v0.9.20-win32.zip`，将压缩包内的 `svencoop` 文件夹直接解压合并到 Sven Co-op 游戏根目录：
    - `svencoop/metahook/plugins/SvenDivision.dll`
    - `svencoop/svendivision/`
 3. 用记事本打开 `<游戏目录>/svencoop/metahook/configs/plugins.lst`，新增一行 `SvenDivision.dll`（推荐位于 `Renderer.dll` 之后、`CaptionMod.dll` 之前）。
@@ -147,7 +147,7 @@ ProjectSvenDivision/
 ```powershell
 cmake -G "Visual Studio 17 2022" -A Win32 -DMETAHOOKSV_DIR="<MetaHookSv路径>" -S . -B build
 cmake --build build --config Release --parallel
-.\tools\package_release.ps1 -Version "0.9.19"
+.\tools\package_release.ps1 -Version "0.9.20"
 ```
 
 构建产物：`build/Release/SvenDivision.dll`（静态 CRT `/MT`，`dumpbin /dependents` 仅依赖 `OPENGL32.dll` / `KERNEL32.dll` / `USER32.dll`，导出 `CreateInterface`）。

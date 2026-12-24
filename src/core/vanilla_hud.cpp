@@ -103,6 +103,11 @@ void RebuildPanelList() {
 bool ShouldHidePanel(int index) {
     if (!IsPluginEnabled()) return false;
 
+    if (GetHudState().intermission && IsScoreboardEnabled()) {
+        return index == kPanelHealth || index == kPanelBattery || index == kPanelAmmo ||
+               index == kPanelFlashlight || index == kPanelCrosshair;
+    }
+
     if (index == kPanelCrosshair) {
         return IsDivisionCrosshairEnabled();
     }

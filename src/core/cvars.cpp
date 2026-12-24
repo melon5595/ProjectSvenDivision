@@ -40,7 +40,7 @@ void CmdReloadUi() {
 }
 
 void CmdVersion() {
-    Log("ProjectSvenDivision v0.9.0 (Division 2 Full HUD + Circular LiDAR Minimap + Per-Module Crisp Scaling + GUI Editor)\n");
+    Log("ProjectSvenDivision v0.9.20 (The Division 2 Stylized Frosted Holographic HUD + Open Bridge v1)\n");
 }
 
 void CmdMenu() {

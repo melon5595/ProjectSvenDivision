@@ -767,11 +767,11 @@ bool SystemUiRouter::ShouldPassKeyToVanillaMenu(int down, int keynum, const char
         slot = 10;
     }
     if (slot < 1 || slot > 10) return false;
-    if ((menu_.validSlots & (1 << (slot - 1))) == 0) return false;
-    if (down) {
+    if (down && (menu_.validSlots & (1 << (slot - 1))) != 0) {
         menu_.displayed = false;
         menu_.closeAt = -2.0;
     }
+    // Always pass slot1..10 through while a vanilla/CaptionMod menu is open so WeaponSelector never pops up
     return true;
 }
 
@@ -831,7 +831,8 @@ bool SystemUiRouter::HandleMenuKeyEvent(int down, int keynum, const char* bindin
         return false;
     }
     if ((menu_.validSlots & (1 << (slot - 1))) == 0) {
-        return false;
+        // Swallow invalid slot digits while CTextMenu is displayed so WeaponSelector never steals focus
+        return true;
     }
 
     if (down) {

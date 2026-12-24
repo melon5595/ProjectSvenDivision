@@ -7,6 +7,7 @@ namespace sdiv {
 HudState& GetHudState();
 
 void InstallUserMsgHooks();
+void PromoteUserMsgHooksIfNeeded();
 void ResetUserMsgState();
 void SyncEccoCreditsVisibility();
 
