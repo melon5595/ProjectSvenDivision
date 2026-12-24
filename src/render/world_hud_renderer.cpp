@@ -422,18 +422,32 @@ void WorldHudRenderer::Render(int viewportWidth, int viewportHeight) {
                          1.0f, 0.16f, 0.14f, 0.96f * pulse * aMul);
 
                 if (tm.hasRogueVitals) {
-                    // Authentic Division 2 Dark Zone Rogue: Segmented White Armor (+ blue over-armor) + Crimson Enemy HP
-                    constexpr int kSegs = 6;
-                    float gap = 1.6f * tmScale * dpi;
-                    float segW = (w - gap * (kSegs - 1)) / static_cast<float>(kSegs);
-                    float apNorm = static_cast<float>(tm.armor) / static_cast<float>(baseAp);
-                    bool hasOverAp = (tm.armor > baseAp);
-                    for (int i = 0; i < kSegs; ++i) {
+                    // Live-elastic Division 2 Rogue barcode armor (6 white + dynamic blue bonus segments) + Crimson HP
+                    constexpr int kBaseSegs = 6;
+                    constexpr int kMaxBonusSegs = 10;
+                    const float apStep = static_cast<float>(baseAp) / static_cast<float>(kBaseSegs);
+                    const float curAp = static_cast<float>((std::max)(0, tm.armor));
+                    const float overAp = (std::max)(0.0f, curAp - static_cast<float>(baseAp));
+                    int bonusSegs = 0;
+                    float bonusStep = apStep;
+                    if (overAp > 0.01f) {
+                        float exact = (overAp <= 6.0f * apStep) ? (overAp / apStep)
+                                                                : (6.0f + (overAp - 6.0f * apStep) / (3.0f * apStep));
+                        bonusSegs = std::clamp(static_cast<int>(std::lround(exact)), 1, kMaxBonusSegs);
+                        bonusStep = overAp / static_cast<float>(bonusSegs);
+                    }
+                    const int totalSegs = kBaseSegs + bonusSegs;
+                    float gap = ((totalSegs > 10) ? 1.0f : 1.5f) * tmScale * dpi;
+                    float segW = (std::max)(1.5f, (w - gap * (totalSegs - 1)) / static_cast<float>(totalSegs));
+                    for (int i = 0; i < totalSegs; ++i) {
+                        const bool isBonus = (i >= kBaseSegs);
                         float sx = x + static_cast<float>(i) * (segW + gap);
                         PushQuad(sx, y, segW, apH, 0.10f, 0.03f, 0.03f, 0.58f * aMul);
-                        float segFill = std::clamp(apNorm * static_cast<float>(kSegs) - static_cast<float>(i), 0.0f, 1.0f);
+                        float segFill = isBonus
+                                            ? std::clamp((overAp - static_cast<float>(i - kBaseSegs) * bonusStep) / bonusStep, 0.0f, 1.0f)
+                                            : std::clamp((curAp - static_cast<float>(i) * apStep) / apStep, 0.0f, 1.0f);
                         if (segFill > 0.01f) {
-                            if (hasOverAp) {
+                            if (isBonus) {
                                 PushQuad(sx, y, segW * segFill, apH, 0.28f, 0.72f, 1.0f, 0.96f * aMul);
                             } else {
                                 PushQuad(sx, y, segW * segFill, apH, 0.98f, 0.96f, 0.96f, 0.96f * aMul);
@@ -441,11 +455,18 @@ void WorldHudRenderer::Render(int viewportWidth, int viewportHeight) {
                         }
                     }
 
-                    // Crimson-Red Rogue Health Bar + bright white right end-cap
+                    // Crimson-Red Rogue Health Bar (with dynamic over-health scaling) + bright white right end-cap
                     float hy = y + apH + 1.5f * tmScale * dpi;
                     PushQuad(x, hy, w, hpH, 0.12f, 0.03f, 0.03f, 0.68f * aMul);
-                    float hpRatio = std::clamp(static_cast<float>(tm.health) / static_cast<float>(baseHp), 0.0f, 1.0f);
-                    PushQuad(x, hy, w * hpRatio, hpH, 1.0f, 0.22f, 0.18f, 0.96f * aMul);
+                    if (tm.health > baseHp) {
+                        float denom = static_cast<float>(tm.health);
+                        float baseW = w * (static_cast<float>(baseHp) / denom);
+                        PushQuad(x, hy, baseW, hpH, 1.0f, 0.22f, 0.18f, 0.96f * aMul);
+                        PushQuad(x + baseW, hy, w - baseW, hpH, 1.0f, 0.52f, 0.20f, 0.96f * aMul);
+                    } else {
+                        float hpRatio = std::clamp(static_cast<float>(tm.health) / static_cast<float>(baseHp), 0.0f, 1.0f);
+                        PushQuad(x, hy, w * hpRatio, hpH, 1.0f, 0.22f, 0.18f, 0.96f * aMul);
+                    }
                     PushQuad(x + w - 1.5f, hy - 0.5f, 1.8f, hpH + 1.5f, 1.0f, 0.88f, 0.88f, 0.95f * aMul);
                 } else {
                     // Non-Nullplay server where engine hides HP/AP: crimson pulsing danger bar
@@ -478,18 +499,32 @@ void WorldHudRenderer::Render(int viewportWidth, int viewportHeight) {
             PushQuad(x - 4.5f * tmScale * dpi, y - 1.0f, 2.5f * tmScale * dpi, apH + hpH + 3.5f * tmScale * dpi,
                      lowHp ? 1.0f : 0.65f, lowHp ? 0.48f : 0.90f, lowHp ? 0.14f : 0.22f, 0.95f * aMul);
 
-            // Segmented White Armor Bar (+ blue over-armor)
-            constexpr int kSegs = 6;
-            float gap = 1.6f * tmScale * dpi;
-            float segW = (w - gap * (kSegs - 1)) / static_cast<float>(kSegs);
-            float apNorm = static_cast<float>(tm.armor) / static_cast<float>(baseAp);
-            bool hasOverAp = (tm.armor > baseAp);
-            for (int i = 0; i < kSegs; ++i) {
+            // Live-elastic Division 2 barcode armor (6 white base + dynamic compressed blue bonus bars)
+            constexpr int kBaseSegs = 6;
+            constexpr int kMaxBonusSegs = 10;
+            const float apStep = static_cast<float>(baseAp) / static_cast<float>(kBaseSegs);
+            const float curAp = static_cast<float>((std::max)(0, tm.armor));
+            const float overAp = (std::max)(0.0f, curAp - static_cast<float>(baseAp));
+            int bonusSegs = 0;
+            float bonusStep = apStep;
+            if (overAp > 0.01f) {
+                float exact = (overAp <= 6.0f * apStep) ? (overAp / apStep)
+                                                        : (6.0f + (overAp - 6.0f * apStep) / (3.0f * apStep));
+                bonusSegs = std::clamp(static_cast<int>(std::lround(exact)), 1, kMaxBonusSegs);
+                bonusStep = overAp / static_cast<float>(bonusSegs);
+            }
+            const int totalSegs = kBaseSegs + bonusSegs;
+            float gap = ((totalSegs > 10) ? 1.0f : 1.5f) * tmScale * dpi;
+            float segW = (std::max)(1.5f, (w - gap * (totalSegs - 1)) / static_cast<float>(totalSegs));
+            for (int i = 0; i < totalSegs; ++i) {
+                const bool isBonus = (i >= kBaseSegs);
                 float sx = x + static_cast<float>(i) * (segW + gap);
                 PushQuad(sx, y, segW, apH, 0.04f, 0.06f, 0.09f, 0.52f * aMul);
-                float segFill = std::clamp(apNorm * static_cast<float>(kSegs) - static_cast<float>(i), 0.0f, 1.0f);
+                float segFill = isBonus
+                                    ? std::clamp((overAp - static_cast<float>(i - kBaseSegs) * bonusStep) / bonusStep, 0.0f, 1.0f)
+                                    : std::clamp((curAp - static_cast<float>(i) * apStep) / apStep, 0.0f, 1.0f);
                 if (segFill > 0.01f) {
-                    if (hasOverAp) {
+                    if (isBonus) {
                         PushQuad(sx, y, segW * segFill, apH, 0.26f, 0.72f, 1.0f, 0.96f * aMul);
                     } else {
                         PushQuad(sx, y, segW * segFill, apH, 0.96f, 0.98f, 1.0f, 0.96f * aMul);

@@ -40,7 +40,7 @@ void CmdReloadUi() {
 }
 
 void CmdVersion() {
-    Log("ProjectSvenDivision v0.9.20 (The Division 2 Stylized Frosted Holographic HUD + Open Bridge v1)\n");
+    Log("ProjectSvenDivision v0.9.21 (The Division 2 Stylized Frosted Holographic HUD + Open Bridge)\n");
 }
 
 void CmdMenu() {
@@ -54,11 +54,6 @@ void CmdToggle() {
 }
 
 void CmdTestIsac() { TriggerSampleIsac(); }
-void CmdTestBoss() { TriggerSampleBoss(); }
-void CmdTestXp() { TriggerSampleXp(); }
-void CmdTestLevelUp() { TriggerSampleLevelUp(); }
-void CmdTestHit() { TriggerSampleHit(); }
-void CmdTestHudBus() { TriggerSampleWeaponSpec(); }
 void CmdTestWorld() { TriggerSampleWorldDmg(); }
 void CmdTestNotify() { TriggerSampleNotify(); }
 void CmdTestCenter() { TriggerSampleCenter(); }
@@ -70,6 +65,7 @@ void CmdTestPickup() { TriggerSamplePickup(); }
 void CmdTestHev() { TriggerSampleHevHazard(); }
 void CmdTestDamage() { TriggerSampleArmorBreak(); }
 void CmdTestGrenade() { TriggerSampleGrenade(); }
+void CmdTestWidget() { TriggerSampleWidget(); }
 void CmdResetLayout() { ResetLayoutCvarsToDefault(); }
 
 } // namespace
@@ -83,82 +79,6 @@ void TriggerSampleIsac() {
     msg.text = "ISAC // HOSTILES DETECTED\nProceed to extraction zone and neutralize Black Tusk squad";
     DispatchHudTextMessage(msg);
     Log("Dispatched sample ISAC ch5 game_text banner.\n");
-}
-
-void TriggerSampleBoss() {
-    double now = GetHudState().elapsedTime;
-    auto& br = ServerBridge::Instance();
-    if (IsChineseLang()) {
-        br.HandleServerPacket("BOSS|0|2|[\xE7\x8B\x82\xE6\x9A\xB4] [\xE6\x8A\xA4\xE7\x9B\xBE]|Gargantua Prime|6420|10000", now, false);
-        br.HandleServerPacket("BOSS|1|2|[\xE5\x90\xB8\xE8\xA1\x80]|Heavy Gunner|2180|8500", now, false);
-    } else {
-        br.HandleServerPacket("BOSS|0|2|[FURY] [SHIELD]|Gargantua Prime|6420|10000", now, false);
-        br.HandleServerPacket("BOSS|1|2|[LEECH]|Heavy Gunner|2180|8500", now, false);
-    }
-    br.HandleServerPacket("BRANK|M0N5T3R_null:4820;Agent_Kestrel:2190;SHD_Vanguard:1040", now, false);
-    Log("Dispatched sample Division 2 BossHP + Top3 DPS overlay.\n");
-}
-
-void TriggerSampleXp() {
-    double now = GetHudState().elapsedTime;
-    auto& br = ServerBridge::Instance();
-    if (IsChineseLang()) {
-        br.HandleServerPacket("XP|2|42|2450|3500|117|0|+120% | \xE8\x8B\xA6\xE9\x9A\xBE 5", now, false);
-        br.HandleServerPacket("KILL|15|Zombie|\xE7\x88\x86\xE5\xA4\xB4|12", now, false);
-        br.HandleServerPacket("KILL|16|Houndeye|\xE4\xB8\x80\xE5\x87\xBB/\xE7\x88\x86\xE5\xA4\xB4|18", now, false);
-        br.HandleServerPacket("STK|16|3|SAVAGE|4.50|5.00|240|2.20|0", now, false);
-        br.HandleServerPacket("ACT|heal|+45 \xE6\xB2\xBB\xE7\x96\x97\xE9\x98\x9F\xE5\x8F\x8B", now, false);
-        br.HandleServerPacket("ACT|bonus|+30 \xE7\x88\x86\xE5\xA4\xB4\xE5\xA5\x96\xE5\x8A\xB1", now, false);
-        br.HandleServerPacket("BUFF|R:16:\xE9\x87\x8D\xE5\x8A\x9B;R:6:\xE6\x80\xA5\xE9\x80\x9F;D:28:\xE5\x8A\xA0\xE9\x80\x9F;R:24:\xE6\x8A\xA4\xE7\x9B\xBE", now, false);
-    } else {
-        br.HandleServerPacket("XP|2|42|2450|3500|117|0|+120% | HEROIC 5", now, false);
-        br.HandleServerPacket("KILL|15|Zombie|HEADSHOT|12", now, false);
-        br.HandleServerPacket("KILL|16|Houndeye|ONE-SHOT/HEADSHOT|18", now, false);
-        br.HandleServerPacket("STK|16|3|SAVAGE|4.50|5.00|240|2.20|0", now, false);
-        br.HandleServerPacket("ACT|heal|+45 ALLY HEAL", now, false);
-        br.HandleServerPacket("ACT|bonus|+30 HEADSHOT BONUS", now, false);
-        br.HandleServerPacket("BUFF|R:16:GRAV;R:6:HASTE;D:28:SPEED;R:24:SHIELD", now, false);
-    }
-    Log("Dispatched sample Division 2 XP + Killstreak + Combat Feed + Buff badges.\n");
-}
-
-void TriggerSampleLevelUp() {
-    double now = GetHudState().elapsedTime;
-    ServerBridge::Instance().HandleServerPacket(
-        IsChineseLang()
-            ? "XP|2|43|320|3600|480|1|+120% | \xE8\x8B\xA6\xE9\x9A\xBE 5"
-            : "XP|2|43|320|3600|480|1|+120% | HEROIC 5",
-        now, false);
-    Log("Dispatched sample Division 2 SHD Level Up animation.\n");
-}
-
-void TriggerSampleHit() {
-    double now = GetHudState().elapsedTime;
-    auto& br = ServerBridge::Instance();
-    if (IsChineseLang()) {
-        br.HandleServerPacket("HIT|0|3|0|[\xE7\x8B\x82\xE6\x9A\xB4]|Alien Grunt|420|1200|145|", now, false);
-        br.HandleServerPacket("HIT|1|3|0|[\xE9\x87\x8D\xE7\x94\xB2]|Heavy Bullsquid|680|950|62|", now, false);
-        br.HandleServerPacket("HIT|2|3|1||Headcrab|0|120|120|\xE5\x87\xBB\xE6\x9D\x80\xE8\x80\x85: Agent", now, false);
-    } else {
-        br.HandleServerPacket("HIT|0|3|0|[FURY]|Alien Grunt|420|1200|145|", now, false);
-        br.HandleServerPacket("HIT|1|3|0|[ARMORED]|Heavy Bullsquid|680|950|62|", now, false);
-        br.HandleServerPacket("HIT|2|3|1||Headcrab|0|120|120|Killer: Agent", now, false);
-    }
-    Log("Dispatched 3 sample Division 2 HitFeedback target bars.\n");
-}
-
-void TriggerSampleWeaponSpec() {
-    double now = GetHudState().elapsedTime;
-    auto& br = ServerBridge::Instance();
-    br.HandleServerPacket(
-        "WPNSPEC|weapon_sniperrifle|SniperRifle|200|48|7|8192|2.10|0.85|2.00/0.10|0.05/0.00|3", now, false);
-    br.HandleServerPacket(
-        IsChineseLang()
-            ? "WPNATT|\xE6\x88\x98\xE6\x9C\xAF\xE6\x8D\xA2\xE5\xBC\xB9;\xE9\xAB\x98\xE5\x80\x8D\xE7\x8B\x99\xE5\x87\xBB\xE9\x95\x9C;\xE9\x87\x8D\xE5\x9E\x8B\xE6\x9E\xAA\xE7\xAE\xA1"
-            : "WPNATT|Tactical Mag;12x Sniper Scope;Heavy Barrel",
-        now, false);
-    br.HandleServerPacket("PANEL|Firemode|3|4.0|140,220,250|AUTO [E+R]", now, false);
-    Log("Dispatched sample Division 2 Weapon Spec card.\n");
 }
 
 void TriggerSampleWorldDmg() {
@@ -284,6 +204,50 @@ void TriggerSampleGrenade() {
     Log("Spawned sample Division 2 grenade hazard warning (front + rear direction).\n");
 }
 
+void TriggerSampleWidget() {
+    const double now = GetHudState().elapsedTime;
+    auto& br = ServerBridge::Instance();
+    const bool zh = IsChineseLang();
+    br.HandleServerPacket(
+        zh ? "WDEF|demo_widget|frosted|1.8|43.0|272|#4CE0FF|\xE7\xA7\xAF\xE6\x9C\xA8\xE9\x9D\xA2\xE6\x9D\xBF\xE7\xA4\xBA\xE4\xBE\x8B"
+           : "WDEF|demo_widget|frosted|1.8|43.0|272|#4CE0FF|Custom Server Widget",
+        now, false);
+    br.HandleServerPacket(
+        zh ? "WBLK|demo_widget|hdr|title|\xE6\x88\x98\xE6\x9C\xAF\xE6\x8A\x80\xE8\x83\xBD\xE7\x9B\x91\xE6\x8E\xA7|#4CE0FF|badge"
+           : "WBLK|demo_widget|hdr|title|TACTICAL SKILL MONITOR|#4CE0FF|badge",
+        now, false);
+    br.HandleServerPacket(
+        zh ? "WBLK|demo_widget|bar|energy|\xE8\x83\xBD\xE9\x87\x8F\xE5\x85\x85\xE8\x83\xBD|#4CE0FF|thick"
+           : "WBLK|demo_widget|bar|energy|SHD ENERGY|#4CE0FF|thick",
+        now, false);
+    br.HandleServerPacket(
+        zh ? "WBLK|demo_widget|timer|cd|\xE5\x9C\xA3\xE5\x85\x89\xE5\x86\xB7\xE5\x8D\xB4|#FF8C1E|opt=show_cd"
+           : "WBLK|demo_widget|timer|cd|SKILL COOLDOWN|#FF8C1E|opt=show_cd",
+        now, false);
+    br.HandleServerPacket("WBLK|demo_widget|sep|||", now, false);
+    br.HandleServerPacket(
+        zh ? "WBLK|demo_widget|kv|wave|\xE5\xBD\x93\xE5\x89\x8D\xE6\xB3\xA2\xE6\xAC\xA1|#FFB24A|"
+           : "WBLK|demo_widget|kv|wave|CURRENT WAVE|#FFB24A|",
+        now, false);
+    br.HandleServerPacket(
+        zh ? "WBLK|demo_widget|pills|tags||#5CE89A|opt=show_tags"
+           : "WBLK|demo_widget|pills|tags||#5CE89A|opt=show_tags",
+        now, false);
+    br.HandleServerPacket(
+        zh ? "WOPT|demo_widget|show_cd|bool|1|\xE6\x98\xBE\xE7\xA4\xBA\xE6\x8A\x80\xE8\x83\xBD\xE5\x86\xB7\xE5\x8D\xB4\xE6\x9D\xA1"
+           : "WOPT|demo_widget|show_cd|bool|1|Show Cooldown Bar",
+        now, false);
+    br.HandleServerPacket(
+        zh ? "WOPT|demo_widget|show_tags|bool|1|\xE6\x98\xBE\xE7\xA4\xBA\xE5\xA2\x9E\xE7\x9B\x8A\xE7\x8A\xB6\xE6\x80\x81\xE8\x83\xB6\xE5\x9B\x8A"
+           : "WOPT|demo_widget|show_tags|bool|1|Show Status Pills",
+        now, false);
+    br.HandleServerPacket(
+        zh ? "WSET|demo_widget|12.0|badge=LV.5|energy=78/100|cd=8.5/12.0|wave=WAVE 4 / 10|tags=\xE6\xB2\xBB\xE7\x96\x97+30%:green;\xE6\x8A\xA4\xE7\x9B\xBE:cyan;\xE8\xB6\x85\xE8\xBD\xBD:orange"
+           : "WSET|demo_widget|12.0|badge=LV.5|energy=78/100|cd=8.5/12.0|wave=WAVE 4 / 10|tags=HEAL+30%:green;SHIELD:cyan;OVERDRIVE:orange",
+        now, false);
+    Log("Dispatched sample Open Bridge v2 building-block widget (demo_widget).\n");
+}
+
 void DispatchNativePreviewSamples() {
     TriggerSampleIsac();
     TriggerSampleNotify();
@@ -301,10 +265,7 @@ void DispatchNativePreviewSamples() {
 }
 
 void DispatchBridgePreviewSamples() {
-    TriggerSampleXp();
-    TriggerSampleBoss();
-    TriggerSampleHit();
-    TriggerSampleWeaponSpec();
+    TriggerSampleWidget();
     TriggerSampleWorldDmg();
 }
 
@@ -342,7 +303,8 @@ void ResetLayoutCvarsToDefault() {
     SetCvarFloat("sdiv_squad_y", 80.5f);
     SetCvarFloat("sdiv_wpn_x", 97.2f);
     SetCvarFloat("sdiv_wpn_y", 43.0f);
-    Log("Applied zero-collision default layout (Chat mid-left, 1P HUD shifted right, Pickup bottom-right).\n");
+    ServerBridge::Instance().ResetAllWidgetLayouts();
+    Log("Applied zero-collision default layout (including all bridge widget anchors).\n");
 }
 
 void ResetAllCvarsToDefault() {
@@ -389,10 +351,6 @@ void ResetAllCvarsToDefault() {
     SetCvarString("sdiv_slots", "hp,ap,fl,spd");
     SetCvarFloat("sdiv_blur", 1.0f);
     SetCvarFloat("sdiv_glass_alpha", 0.60f);
-    SetCvarFloat("sdiv_hit_bar", 1.0f);
-    SetCvarFloat("sdiv_hit_show_dead", 1.0f);
-    SetCvarFloat("sdiv_hit_show_dmg", 1.0f);
-    SetCvarFloat("sdiv_hit_pos", 2.0f);
     SetCvarFloat("sdiv_squad_2d", 1.0f);
     SetCvarFloat("sdiv_squad_3d", 1.0f);
     SetCvarFloat("sdiv_squad_max", 4.0f);
@@ -475,15 +433,6 @@ void ResetAllCvarsToDefault() {
     SetCvarFloat("sdiv_minimap_x", 1.8f);
     SetCvarFloat("sdiv_minimap_y", 2.2f);
     SetCvarFloat("sdiv_minimap_scale", 1.0f);
-    SetCvarFloat("sdiv_xp_x", 97.2f);
-    SetCvarFloat("sdiv_xp_y", 2.2f);
-    SetCvarFloat("sdiv_xp_scale", 1.0f);
-    SetCvarFloat("sdiv_boss_x", 50.0f);
-    SetCvarFloat("sdiv_boss_y", 2.4f);
-    SetCvarFloat("sdiv_boss_scale", 1.0f);
-    SetCvarFloat("sdiv_hit_x", 50.0f);
-    SetCvarFloat("sdiv_hit_y", 63.0f);
-    SetCvarFloat("sdiv_hit_scale", 1.0f);
     SetCvarFloat("sdiv_squad_x", 97.2f);
     SetCvarFloat("sdiv_squad_y", 80.5f);
     SetCvarFloat("sdiv_squad_scale", 1.0f);
@@ -500,7 +449,8 @@ void ResetAllCvarsToDefault() {
     SetCvarFloat("sdiv_menu_scale", 1.0f);
     SetCvarFloat("sdiv_target_x", 50.0f);
     SetCvarFloat("sdiv_target_y", 82.0f);
-    Log("Reset all SvenDivision settings to factory defaults.\n");
+    ServerBridge::Instance().ResetAllWidgetPrefs();
+    Log("Reset all SvenDivision settings and bridge widget preferences to factory defaults.\n");
 }
 
 Cvars& GetCvars() {
@@ -573,15 +523,11 @@ void RegisterCvarsAndCommands() {
     g_cvars.isacY = g_engfuncs.pfnRegisterVariable("sdiv_isac_y", "2.4", FCVAR_CLIENTDLL | FCVAR_ARCHIVE);
     g_cvars.isacScale = g_engfuncs.pfnRegisterVariable("sdiv_isac_scale", "1.0", FCVAR_CLIENTDLL | FCVAR_ARCHIVE);
     g_cvars.bridge = g_engfuncs.pfnRegisterVariable("sdiv_bridge", "1", FCVAR_CLIENTDLL | FCVAR_ARCHIVE);
-    g_cvars.protoVer = g_engfuncs.pfnRegisterVariable("sdiv_proto_ver", "1", FCVAR_CLIENTDLL);
+    g_cvars.protoVer = g_engfuncs.pfnRegisterVariable("sdiv_proto_ver", "2", FCVAR_CLIENTDLL);
     g_cvars.legacyMapIsac = g_engfuncs.pfnRegisterVariable("sdiv_legacy_map_isac", "1", FCVAR_CLIENTDLL | FCVAR_ARCHIVE);
     g_cvars.slots = g_engfuncs.pfnRegisterVariable("sdiv_slots", "hp,ap,fl,spd", FCVAR_CLIENTDLL | FCVAR_ARCHIVE);
     g_cvars.blur = g_engfuncs.pfnRegisterVariable("sdiv_blur", "1", FCVAR_CLIENTDLL | FCVAR_ARCHIVE);
     g_cvars.glassAlpha = g_engfuncs.pfnRegisterVariable("sdiv_glass_alpha", "0.60", FCVAR_CLIENTDLL | FCVAR_ARCHIVE);
-    g_cvars.hitBar = g_engfuncs.pfnRegisterVariable("sdiv_hit_bar", "1", FCVAR_CLIENTDLL | FCVAR_ARCHIVE);
-    g_cvars.hitShowDead = g_engfuncs.pfnRegisterVariable("sdiv_hit_show_dead", "1", FCVAR_CLIENTDLL | FCVAR_ARCHIVE);
-    g_cvars.hitShowDmg = g_engfuncs.pfnRegisterVariable("sdiv_hit_show_dmg", "1", FCVAR_CLIENTDLL | FCVAR_ARCHIVE);
-    g_cvars.hitPos = g_engfuncs.pfnRegisterVariable("sdiv_hit_pos", "2", FCVAR_CLIENTDLL | FCVAR_ARCHIVE);
     g_cvars.squad2d = g_engfuncs.pfnRegisterVariable("sdiv_squad_2d", "1", FCVAR_CLIENTDLL | FCVAR_ARCHIVE);
     g_cvars.squad3d = g_engfuncs.pfnRegisterVariable("sdiv_squad_3d", "1", FCVAR_CLIENTDLL | FCVAR_ARCHIVE);
     g_cvars.squadMax = g_engfuncs.pfnRegisterVariable("sdiv_squad_max", "4", FCVAR_CLIENTDLL | FCVAR_ARCHIVE);
@@ -660,15 +606,6 @@ void RegisterCvarsAndCommands() {
     g_cvars.minimapX = g_engfuncs.pfnRegisterVariable("sdiv_minimap_x", "1.8", FCVAR_CLIENTDLL | FCVAR_ARCHIVE);
     g_cvars.minimapY = g_engfuncs.pfnRegisterVariable("sdiv_minimap_y", "2.2", FCVAR_CLIENTDLL | FCVAR_ARCHIVE);
     g_cvars.minimapScale = g_engfuncs.pfnRegisterVariable("sdiv_minimap_scale", "1.0", FCVAR_CLIENTDLL | FCVAR_ARCHIVE);
-    g_cvars.xpX = g_engfuncs.pfnRegisterVariable("sdiv_xp_x", "97.2", FCVAR_CLIENTDLL | FCVAR_ARCHIVE);
-    g_cvars.xpY = g_engfuncs.pfnRegisterVariable("sdiv_xp_y", "2.2", FCVAR_CLIENTDLL | FCVAR_ARCHIVE);
-    g_cvars.xpScale = g_engfuncs.pfnRegisterVariable("sdiv_xp_scale", "1.0", FCVAR_CLIENTDLL | FCVAR_ARCHIVE);
-    g_cvars.bossX = g_engfuncs.pfnRegisterVariable("sdiv_boss_x", "50.0", FCVAR_CLIENTDLL | FCVAR_ARCHIVE);
-    g_cvars.bossY = g_engfuncs.pfnRegisterVariable("sdiv_boss_y", "2.4", FCVAR_CLIENTDLL | FCVAR_ARCHIVE);
-    g_cvars.bossScale = g_engfuncs.pfnRegisterVariable("sdiv_boss_scale", "1.0", FCVAR_CLIENTDLL | FCVAR_ARCHIVE);
-    g_cvars.hitX = g_engfuncs.pfnRegisterVariable("sdiv_hit_x", "50.0", FCVAR_CLIENTDLL | FCVAR_ARCHIVE);
-    g_cvars.hitY = g_engfuncs.pfnRegisterVariable("sdiv_hit_y", "63.0", FCVAR_CLIENTDLL | FCVAR_ARCHIVE);
-    g_cvars.hitScale = g_engfuncs.pfnRegisterVariable("sdiv_hit_scale", "1.0", FCVAR_CLIENTDLL | FCVAR_ARCHIVE);
     g_cvars.squadX = g_engfuncs.pfnRegisterVariable("sdiv_squad_x", "97.2", FCVAR_CLIENTDLL | FCVAR_ARCHIVE);
     g_cvars.squadY = g_engfuncs.pfnRegisterVariable("sdiv_squad_y", "80.5", FCVAR_CLIENTDLL | FCVAR_ARCHIVE);
     g_cvars.squadScale = g_engfuncs.pfnRegisterVariable("sdiv_squad_scale", "1.0", FCVAR_CLIENTDLL | FCVAR_ARCHIVE);
@@ -699,11 +636,6 @@ void RegisterCvarsAndCommands() {
     g_engfuncs.pfnAddCommand("sdiv_reload_ui", CmdReloadUi);
     g_engfuncs.pfnAddCommand("sdiv_version", CmdVersion);
     g_engfuncs.pfnAddCommand("sdiv_test_isac", CmdTestIsac);
-    g_engfuncs.pfnAddCommand("sdiv_test_boss", CmdTestBoss);
-    g_engfuncs.pfnAddCommand("sdiv_test_xp", CmdTestXp);
-    g_engfuncs.pfnAddCommand("sdiv_test_levelup", CmdTestLevelUp);
-    g_engfuncs.pfnAddCommand("sdiv_test_hit", CmdTestHit);
-    g_engfuncs.pfnAddCommand("sdiv_test_hudbus", CmdTestHudBus);
     g_engfuncs.pfnAddCommand("sdiv_test_world", CmdTestWorld);
     g_engfuncs.pfnAddCommand("sdiv_test_notify", CmdTestNotify);
     g_engfuncs.pfnAddCommand("sdiv_test_center", CmdTestCenter);
@@ -715,6 +647,7 @@ void RegisterCvarsAndCommands() {
     g_engfuncs.pfnAddCommand("sdiv_test_hev", CmdTestHev);
     g_engfuncs.pfnAddCommand("sdiv_test_damage", CmdTestDamage);
     g_engfuncs.pfnAddCommand("sdiv_test_grenade", CmdTestGrenade);
+    g_engfuncs.pfnAddCommand("sdiv_test_widget", CmdTestWidget);
     g_engfuncs.pfnAddCommand("sdiv_reset_layout", CmdResetLayout);
 }
 
@@ -760,10 +693,6 @@ bool IsBridgeEnabled() { return IsPluginEnabled() && (!g_cvars.bridge || g_cvars
 bool IsLegacyMapIsacEnabled() { return IsIsacEnabled() && (!g_cvars.legacyMapIsac || g_cvars.legacyMapIsac->value != 0.0f); }
 bool IsBlurEnabled() { return !g_cvars.blur || g_cvars.blur->value != 0.0f; }
 float GetGlassAlpha() { return std::clamp(g_cvars.glassAlpha ? g_cvars.glassAlpha->value : 0.60f, 0.15f, 0.95f); }
-bool IsHitBarEnabled() { return IsPluginEnabled() && (!g_cvars.hitBar || g_cvars.hitBar->value != 0.0f); }
-bool IsHitBarShowDeadEnabled() { return !g_cvars.hitShowDead || g_cvars.hitShowDead->value != 0.0f; }
-bool IsHitBarShowDmgEnabled() { return !g_cvars.hitShowDmg || g_cvars.hitShowDmg->value != 0.0f; }
-int GetHitFeedbackPosMode() { return std::clamp(g_cvars.hitPos ? static_cast<int>(g_cvars.hitPos->value) : 2, 0, 3); }
 bool IsSquad2dEnabled() { return IsPluginEnabled() && (!g_cvars.squad2d || g_cvars.squad2d->value != 0.0f); }
 bool IsSquad3dEnabled() { return IsPluginEnabled() && (!g_cvars.squad3d || g_cvars.squad3d->value != 0.0f); }
 int GetSquadMaxCount() { return std::clamp(g_cvars.squadMax ? static_cast<int>(g_cvars.squadMax->value) : 4, 0, 32); }
@@ -854,15 +783,6 @@ float GetHudScale() { return std::clamp(g_cvars.hudScale ? g_cvars.hudScale->val
 float GetMinimapXPercent() { return std::clamp(g_cvars.minimapX ? g_cvars.minimapX->value : 1.8f, 0.5f, 75.0f); }
 float GetMinimapYPercent() { return std::clamp(g_cvars.minimapY ? g_cvars.minimapY->value : 2.2f, 0.5f, 75.0f); }
 float GetMinimapScale() { return std::clamp((g_cvars.minimapScale ? g_cvars.minimapScale->value : 1.0f) * GetEffectiveOverlayScale(), 0.70f, 2.00f); }
-float GetXpXPercent() { return std::clamp(g_cvars.xpX ? g_cvars.xpX->value : 97.2f, 22.0f, 99.0f); }
-float GetXpYPercent() { return std::clamp(g_cvars.xpY ? g_cvars.xpY->value : 2.2f, 1.0f, 80.0f); }
-float GetXpScale() { return std::clamp((g_cvars.xpScale ? g_cvars.xpScale->value : 1.0f) * GetEffectiveOverlayScale(), 0.65f, 2.05f); }
-float GetBossXPercent() { return std::clamp(g_cvars.bossX ? g_cvars.bossX->value : 50.0f, 15.0f, 85.0f); }
-float GetBossYPercent() { return std::clamp(g_cvars.bossY ? g_cvars.bossY->value : 2.4f, 1.0f, 80.0f); }
-float GetBossScale() { return std::clamp((g_cvars.bossScale ? g_cvars.bossScale->value : 1.0f) * GetEffectiveOverlayScale(), 0.65f, 2.05f); }
-float GetHitXPercent() { return std::clamp(g_cvars.hitX ? g_cvars.hitX->value : 50.0f, 10.0f, 90.0f); }
-float GetHitYPercent() { return std::clamp(g_cvars.hitY ? g_cvars.hitY->value : 63.0f, 5.0f, 94.0f); }
-float GetHitScale() { return std::clamp((g_cvars.hitScale ? g_cvars.hitScale->value : 1.0f) * GetEffectiveOverlayScale(), 0.65f, 2.05f); }
 float GetSquadXPercent() { return std::clamp(g_cvars.squadX ? g_cvars.squadX->value : 97.2f, 20.0f, 99.0f); }
 float GetSquadYPercent() { return std::clamp(g_cvars.squadY ? g_cvars.squadY->value : 80.5f, 20.0f, 96.0f); }
 float GetSquadScale() { return std::clamp((g_cvars.squadScale ? g_cvars.squadScale->value : 1.0f) * GetEffectiveOverlayScale(), 0.65f, 2.05f); }

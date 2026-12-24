@@ -22,6 +22,7 @@ struct RawHudTextMessage {
 void InstallTextMsgHooks();
 void PromoteTextMsgHooksIfNeeded();
 void ResetTextMsgState();
+void ResetTextMsgStateForInitHud();
 
 // Entry point for both live intercepted HudText and debug test commands
 bool DispatchHudTextMessage(const RawHudTextMessage& msg);

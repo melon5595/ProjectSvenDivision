@@ -153,9 +153,12 @@ void SystemUiRouter::AddNotify(const std::string& text, double now) {
         }
     }
 
-    // 4. VoteMenu / EndVote smooth slide-in / slide-out
+    // 4. VoteMenu / EndVote smooth slide-in / confirm-hold / slide-out
     if (vote_.visible) {
-        if (vote_.closeAt < -1.5) {
+        if (vote_.closeAt < -2.5) {
+            vote_.castAt = now;
+            vote_.closeAt = now + 0.40; // 0.22s confirm flash + 0.18s slide-out
+        } else if (vote_.closeAt < -1.5) {
             vote_.closeAt = now + 0.18;
         }
         if (vote_.displayed && vote_.expireAt >= 0.0 && now >= vote_.expireAt) {
@@ -170,12 +173,19 @@ void SystemUiRouter::AddNotify(const std::string& text, double now) {
             if (vote_.closeAt >= 0.0 && now >= vote_.closeAt) {
                 vote_.visible = false;
                 vote_.alpha = 0.0f;
+                vote_.castChoice = 0;
                 vote_.prompt.clear();
             } else {
                 float rem = static_cast<float>(vote_.closeAt - now);
-                float outE = std::clamp(rem / 0.18f, 0.0f, 1.0f);
-                vote_.alpha = outE;
-                vote_.slideX = -(1.0f - outE) * 20.0f;
+                if (vote_.castChoice != 0 && rem > 0.18f) {
+                    // Hold steady during 0.22s voted button confirmation flash
+                    vote_.alpha = 1.0f;
+                    vote_.slideX = 0.0f;
+                } else {
+                    float outE = std::clamp(rem / 0.18f, 0.0f, 1.0f);
+                    vote_.alpha = outE;
+                    vote_.slideX = -(1.0f - outE) * 22.0f;
+                }
             }
         }
     }
@@ -713,6 +723,8 @@ void SystemUiRouter::HandleVoteMenu(int voteType, const std::string& prompt,
     }
     vote_.displayed = true;
     vote_.visible = true;
+    vote_.castChoice = 0;
+    vote_.castAt = -1.0;
     vote_.expireAt = now + 35.0; // Safety auto-timeout if EndVote is missed
     vote_.closeAt = -1.0;
 }
@@ -735,7 +747,8 @@ bool SystemUiRouter::CastVote(bool yes) {
         g_engfuncs.pfnClientCmd(yes ? "voteyes\n" : "voteno\n");
     }
     vote_.displayed = false;
-    vote_.closeAt = -2.0; // Trigger smooth close fade on next Update()
+    vote_.castChoice = yes ? 1 : 2;
+    vote_.closeAt = -3.0; // 0.22s confirm highlight hold + 0.18s smooth slide-out
     return true;
 }
 
@@ -937,9 +950,12 @@ void SystemUiRouter::Update(double now, float dt) {
         }
     }
 
-    // 4. VoteMenu / EndVote smooth slide-in / slide-out
+    // 4. VoteMenu / EndVote smooth slide-in / confirm-hold / slide-out
     if (vote_.visible) {
-        if (vote_.closeAt < -1.5) {
+        if (vote_.closeAt < -2.5) {
+            vote_.castAt = now;
+            vote_.closeAt = now + 0.40; // 0.22s confirm flash + 0.18s slide-out
+        } else if (vote_.closeAt < -1.5) {
             vote_.closeAt = now + 0.18;
         }
         if (vote_.displayed && vote_.expireAt >= 0.0 && now >= vote_.expireAt) {
@@ -954,12 +970,19 @@ void SystemUiRouter::Update(double now, float dt) {
             if (vote_.closeAt >= 0.0 && now >= vote_.closeAt) {
                 vote_.visible = false;
                 vote_.alpha = 0.0f;
+                vote_.castChoice = 0;
                 vote_.prompt.clear();
             } else {
                 float rem = static_cast<float>(vote_.closeAt - now);
-                float outE = std::clamp(rem / 0.18f, 0.0f, 1.0f);
-                vote_.alpha = outE;
-                vote_.slideX = -(1.0f - outE) * 20.0f;
+                if (vote_.castChoice != 0 && rem > 0.18f) {
+                    // Hold steady during 0.22s voted button confirmation flash
+                    vote_.alpha = 1.0f;
+                    vote_.slideX = 0.0f;
+                } else {
+                    float outE = std::clamp(rem / 0.18f, 0.0f, 1.0f);
+                    vote_.alpha = outE;
+                    vote_.slideX = -(1.0f - outE) * 22.0f;
+                }
             }
         }
     }

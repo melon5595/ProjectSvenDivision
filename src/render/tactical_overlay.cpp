@@ -563,17 +563,14 @@ void TacticalOverlay::Render(int viewportWidth, int viewportHeight, const HudSta
         }
     }
 
-    // Expanding SHD Watch Level-Up ring (golden-orange, 1.05s) or Armor Shatter ring (ice-blue, 0.38s)
+    // Expanding SHD Watch Banner/Level-Up ring (golden-orange, 1.05s) or Armor Shatter ring (ice-blue, 0.38s)
     float pulseProgress = 0.0f;
     float pulseR = 1.0f, pulseG = 0.62f, pulseB = 0.16f;
     if (IsBridgeEnabled()) {
-        const auto& xp = ServerBridge::Instance().GetXpState();
-        if (xp.levelUpActive) {
-            double age = state.elapsedTime - xp.levelUpStartAt;
-            if (age >= 0.0 && age < 1.05) {
-                pulseProgress = static_cast<float>(age / 1.05);
-                pulseR = 1.00f; pulseG = 0.68f; pulseB = 0.18f;
-            }
+        double age = state.elapsedTime - ServerBridge::Instance().GetBannerPulseStartAt();
+        if (age >= 0.0 && age < 1.05) {
+            pulseProgress = static_cast<float>(age / 1.05);
+            pulseR = 1.00f; pulseG = 0.68f; pulseB = 0.18f;
         }
     }
     if (pulseProgress <= 0.0f && GetGlitchStrength() > 0.01f) {

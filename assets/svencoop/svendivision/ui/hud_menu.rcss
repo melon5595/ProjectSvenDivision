@@ -825,6 +825,18 @@ scrollbarvertical sliderbar:hover {
     border-color: #FFFFFF;
 }
 
+.cfg-unavail-note {
+    display: block;
+    box-sizing: border-box;
+    padding: 8dp 10dp;
+    margin-top: 2dp;
+    font-size: 12.5dp;
+    line-height: 17dp;
+    color: rgba(168, 184, 202, 200);
+    background-color: rgba(10, 14, 20, 130);
+    border-left: 2.5dp rgba(128, 144, 162, 130);
+}
+
 /* =========================================================================
    Custom Holographic SHD Cursor
    ========================================================================= */

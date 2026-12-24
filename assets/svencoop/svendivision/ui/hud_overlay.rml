@@ -48,6 +48,9 @@
     <!-- Mid-Left: Auxiliary HudBus Telemetry (GhostObserver / Breakables / InvList / Pets / Status) -->
     <div id="aux-slot"></div>
 
+    <!-- Open Bridge v2 Dynamic Server-Defined Building-Block Widgets -->
+    <div id="widgets-slot"></div>
+
     <!-- Lower-Left: NullplayWeapon Division 2 Gear Card / Live Skill Telemetry -->
     <div id="weapon-telemetry-slot"></div>
 
@@ -56,15 +59,6 @@
 
     <!-- Upper-Center: HUD_PRINTCENTER Holographic Alert (Full UTF-8 Chinese Support) -->
     <div id="center-print-slot"></div>
-
-    <!-- Top-Center: Division 2 Frameless Golden Named-Boss Bar + Top3 DPS -->
-    <div id="boss-slot"></div>
-
-    <!-- Unified Division 2 HitFeedback Target Bar (sdiv_hit_pos 0/1/2/3) -->
-    <div id="hit-slot"></div>
-
-    <!-- Top-Right: Flat 2D Division 2 Animated XP Bar + Killstreak + Combat/Support Feed -->
-    <div id="xp-slot"></div>
 
     <!-- Bottom-Left: Division 2 Dual-State Chatbox (SayText + HUD_PRINTTALK) -->
     <div id="chat-slot"></div>

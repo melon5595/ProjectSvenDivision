@@ -192,11 +192,12 @@ void Hook_HUD_Frame(double time) {
     }
 
     // Hot-toggle sync: whenever sdiv_enable / sdiv_bridge changes at runtime,
-    // immediately update sdiv_proto_ver AND notify any Open Bridge server (.sdiv_hello 0/1)
-    // so vanilla SC and Server Bridge HUDs switch cleanly in 0ms with zero reconnect!
+    // immediately update sdiv_proto_ver AND notify any Open Bridge server via pfnServerCmd
+    // (direct clc_stringcmd, never dropped by client command filter!) so vanilla SC and
+    // Server Bridge HUDs switch cleanly in 0ms with zero reconnect!
     const bool wantProto = IsBridgeEnabled();
     if (auto* pv = GetCvars().protoVer) {
-        const float wantVal = wantProto ? 1.0f : 0.0f;
+        const float wantVal = wantProto ? 2.0f : 0.0f;
         if (pv->value != wantVal && g_engfuncs.Cvar_SetValue) {
             g_engfuncs.Cvar_SetValue("sdiv_proto_ver", wantVal);
         }
@@ -206,12 +207,15 @@ void Hook_HUD_Frame(double time) {
         const bool hadPrevious = (g_lastProtoSent != -1);
         g_lastProtoSent = wantState;
         if (hadPrevious) {
-            if (g_engfuncs.pfnClientCmd) {
-                g_engfuncs.pfnClientCmd(wantProto ? ".sdiv_hello 1\n" : ".sdiv_hello 0\n");
+            const char* helloCmd = wantProto ? ".sdiv_hello 2\n" : ".sdiv_hello 0\n";
+            if (g_engfuncs.pfnServerCmd) {
+                g_engfuncs.pfnServerCmd(helloCmd);
+            } else if (g_engfuncs.pfnClientCmd) {
+                g_engfuncs.pfnClientCmd(helloCmd);
             }
+            Log("Bridge hot-toggle -> sent %s", helloCmd);
             if (!wantProto) {
                 ServerBridge::Instance().SetDisconnected();
-                UiHost::Instance().OnMapChange();
             }
         }
     }

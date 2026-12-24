@@ -97,10 +97,12 @@ struct VoteState {
     bool displayed = false;
     bool visible = false;
     int voteType = 0;
+    int castChoice = 0; // 0=none, 1=yes, 2=no (brief confirm highlight before slide-out)
     std::string prompt;
     std::string yesLabel;
     std::string noLabel;
     double bornAt = 0.0;
+    double castAt = -1.0;
     double expireAt = -1.0;
     double closeAt = -1.0;
     float alpha = 0.0f;

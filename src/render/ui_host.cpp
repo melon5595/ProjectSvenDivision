@@ -473,12 +473,18 @@ void UiHost::OnMapChange() {
     lastIsacRml_ = kForceClearSentinel;
     lastRadarInfoRml_ = kForceClearSentinel;
     lastAuxRml_ = kForceClearSentinel;
+    lastWidgetsRml_ = kForceClearSentinel;
     lastWpnTelRml_ = kForceClearSentinel;
-    lastBossRml_ = kForceClearSentinel;
-    lastHitRml_ = kForceClearSentinel;
     lastFiremodeRml_ = kForceClearSentinel;
-    lastXpRml_ = kForceClearSentinel;
     lastSquadRml_ = kForceClearSentinel;
+    for (auto& sa : squadAnim_) sa = SquadAnimSlot{};
+    squadAppear_ = 0.0f;
+    squadWasShown_ = false;
+    prevVitalsWeaponId_ = -1;
+    prevVitalsClip_ = -1;
+    prevVitalsArmor_ = -1;
+    ammoPulseAt_ = -100.0;
+    armorBreakFlashAt_ = -100.0;
     lastCreditsRml_ = kForceClearSentinel;
     lastCenterRml_ = kForceClearSentinel;
     lastTextMenuRml_ = kForceClearSentinel;
@@ -489,6 +495,9 @@ void UiHost::OnMapChange() {
     ClearChatSelection();
     CloseChatContextMenu();
     lastScoreboardRml_ = kForceClearSentinel;
+    sbAnim_ = 0.0f;
+    sbWasVisible_ = false;
+    sbCtxOpenAt_ = -100.0;
     lastTargetSideRml_ = kForceClearSentinel;
     lastWselGridVer_ = 0;
     lastWselSelVer_ = 0;
@@ -504,7 +513,7 @@ void UiHost::OnMapChange() {
 
     if (overlayDoc_) {
         static constexpr const char* kClearIds[] = {
-            "squad-slot", "credits-slot", "boss-slot", "hit-slot", "aux-slot",
+            "squad-slot", "credits-slot", "boss-slot", "hit-slot", "aux-slot", "widgets-slot",
             "weapon-telemetry-slot", "isac-banner-slot", "xp-slot",
             "center-print-slot", "textmenu-slot", "firemode-slot",
             "pickup-slot", "scoreboard-slot"
@@ -1131,8 +1140,6 @@ void UiHost::UnloadDocuments() {
     lastArmorHitCls_ = false;
     lastArmorShatterCls_ = false;
     propCache_.clear();
-    lastHitPosMode_ = -1;
-    lastHitShift_ = -1;
     lastWselHighlightIdx_ = -1;
     lastWselFootPos_.clear();
     for (bool& v : mobNameVisible_) v = false;
@@ -1144,11 +1151,9 @@ void UiHost::UnloadDocuments() {
     lastRadarRangeRml_.clear();
     lastRadarInfoRml_.clear();
     lastAuxRml_.clear();
+    lastWidgetsRml_.clear();
     lastWpnTelRml_.clear();
-    lastBossRml_.clear();
-    lastHitRml_.clear();
     lastFiremodeRml_.clear();
-    lastXpRml_.clear();
     lastSquadRml_.clear();
     lastCreditsRml_.clear();
     lastCenterRml_.clear();
@@ -1387,12 +1392,12 @@ void UiHost::UpdateEccoBadgesDom() {
 
     std::string rml;
     if (IsBridgeEnabled()) {
-        const auto& xp = ServerBridge::Instance().GetXpState();
-        if (xp.active && !xp.buffBadges.empty()) {
+        const auto& badges = ServerBridge::Instance().GetBuffBadges();
+        if (!badges.empty()) {
             const size_t maxShown = 6;
-            const size_t limit = (std::min)(xp.buffBadges.size(), maxShown);
+            const size_t limit = (std::min)(badges.size(), maxShown);
             for (size_t i = 0; i < limit; ++i) {
-                const auto& b = xp.buffBadges[i];
+                const auto& b = badges[i];
                 rml += b.isRune ? "<div class=\"buff-badge buff-rune\">" : "<div class=\"buff-badge buff-rtd\">";
                 rml += "<span class=\"buff-k\">" + EscapeRml(b.label) + "</span>";
                 if (!b.timeTag.empty() && b.timeTag != "--") {
@@ -1400,9 +1405,9 @@ void UiHost::UpdateEccoBadgesDom() {
                 }
                 rml += "</div>";
             }
-            if (xp.buffBadges.size() > maxShown) {
+            if (badges.size() > maxShown) {
                 rml += "<div class=\"buff-badge buff-rune\"><span class=\"buff-k\">+" +
-                       std::to_string(xp.buffBadges.size() - maxShown) + "</span></div>";
+                       std::to_string(badges.size() - maxShown) + "</span></div>";
             }
         }
     }
@@ -1490,7 +1495,6 @@ void UiHost::UpdateOverlayDom() {
     if (!overlayDoc_) return;
 
     const auto& br = ServerBridge::Instance();
-    const auto& xp = br.GetXpState();
     const float ovScale = GetEffectiveOverlayScale();
     const float minimapScale = GetMinimapScale();
     const float menuScale = GetTextMenuScale();
@@ -1498,9 +1502,6 @@ void UiHost::UpdateOverlayDom() {
     const std::string minimapScaleStr = FormatScaleProp(minimapScale);
     const std::string menuScaleStr = FormatScaleProp(menuScale);
     const std::string wpnScaleStr = FormatScaleProp(GetWpnScale());
-    const std::string bossScaleStr = FormatScaleProp(GetBossScale());
-    const std::string hitScaleStr = FormatScaleProp(GetHitScale());
-    const std::string xpScaleStr = FormatScaleProp(GetXpScale());
     const std::string centerScaleStr = FormatScaleProp(GetCenterScale());
     const std::string isacScaleStr = FormatScaleProp(GetIsacScale());
     const std::string voteScaleStr = FormatScaleProp(GetVoteScale());
@@ -1517,9 +1518,8 @@ void UiHost::UpdateOverlayDom() {
     const float menuRightPct = std::clamp(
         GetTextMenuXPercent() + (374.0f * menuScale * dpR * 100.0f / uiW), 10.0f, 65.0f);
 
-    // 1. Top-Center Banner: Emergency (Roulette/AdminSay) > SHD Level Up > ISAC Transmission
+    // 1. Top-Center Banner: Emergency (Roulette/AdminSay) > ISAC Transmission
     //    Division 2 two-stage boot-up (scaleX lock-in + 2-frame flicker + SHD orange/gold sweep beam!)
-    bool topBannerActive = false;
     if (Rml::Element* isacEl = overlayDoc_->GetElementById("isac-banner-slot")) {
         char ixBuf[24], iyBuf[24];
         std::snprintf(ixBuf, sizeof(ixBuf), "%.2f%%", GetIsacXPercent());
@@ -1567,7 +1567,6 @@ void UiHost::UpdateOverlayDom() {
         };
 
         if (emerg && !emerg->lines.empty()) {
-            topBannerActive = true;
             auto [wrapSty, sweepHtml] = makeBannerIntro(emerg->alpha, hs.elapsedTime - emerg->bornAt, "red");
             std::string kicker = (emerg->slotId == "Roulette") ? "SHD // MAP ROULETTE" : "ISAC // PRIORITY BROADCAST";
             rml += "<div class=\"isac-wrap\" style=\"" + wrapSty + "\"><div class=\"isac-main glass-tile emergency\">";
@@ -1586,28 +1585,9 @@ void UiHost::UpdateOverlayDom() {
                 rml += "<div class=\"isac-sub-inner\">" + EscapeRml(sub) + "</div></div>";
             }
             rml += "</div>";
-        } else if (IsBridgeEnabled() && xp.levelUpActive && xp.levelUpAlpha > 0.01f) {
-            topBannerActive = true;
-            auto [wrapSty, sweepHtml] = makeBannerIntro(xp.levelUpAlpha, hs.elapsedTime - xp.levelUpStartAt, "gold");
-            std::string lvlTitle = "SHD LEVEL UP";
-            std::string sub = xp.prestige.empty()
-                                  ? ("AGENT LEVEL " + std::to_string(xp.levelUpLevel))
-                                  : (xp.prestige + "  AGENT LEVEL " + std::to_string(xp.levelUpLevel));
-            if (xp.levelUpCount > 1) {
-                sub += "  (+" + std::to_string(xp.levelUpCount) + ")";
-            }
-            rml += "<div class=\"isac-wrap\" style=\"" + wrapSty + "\"><div class=\"isac-main glass-tile levelup\">";
-            rml += "<img class=\"frosted-bg\" src=\"$backdrop_blur\" />" + sweepHtml;
-            rml += "<div class=\"isac-main-inner\">";
-            rml += "<div class=\"isac-kicker\"><div class=\"isac-diamond\"></div><span>SHD // FIELD PROFICIENCY</span></div>";
-            rml += "<div class=\"isac-title\">" + lvlTitle + "</div>";
-            rml += "</div><div class=\"isac-accent-bar\"></div></div>";
-            rml += "<div class=\"isac-sub glass-tile\"><img class=\"frosted-bg\" src=\"$backdrop_blur\" />";
-            rml += "<div class=\"isac-sub-inner\">" + EscapeRml(sub) + "</div></div></div>";
         } else if (IsIsacEnabled()) {
             const auto& banner = IsacRouter::Instance().GetPrimaryBanner();
             if (banner.active && !banner.visibleTitle.empty()) {
-                topBannerActive = true;
                 auto [wrapSty, sweepHtml] = makeBannerIntro(banner.alpha, hs.elapsedTime - banner.startTime, "");
                 const bool stillTyping = (banner.visibleTitle.size() < banner.title.size());
                 rml += "<div class=\"isac-wrap\" style=\"" + wrapSty + "\"><div class=\"isac-main glass-tile\">";
@@ -1678,8 +1658,77 @@ void UiHost::UpdateOverlayDom() {
         rml += "<span class=\"tl-map-name\">" + EscapeRml(mapName) + "</span>";
         rml += "</div>";
 
+        // Shared Division 2 live-elastic barcode armor row builder for Target Info Cards
+        auto appendBarcodeArmorHtml = [](std::string& dst, int armor, int maxArmor, bool isPlayerTarget,
+                                         const char* rowCls, const char* segCls, const char* fillCls,
+                                         int baseSegs, int maxBonusSegs) {
+            const int baseAp = (std::max)(1, GetBaseMaxArmor());
+            const float curAp = static_cast<float>((std::max)(0, armor));
+            if (isPlayerTarget || armor > baseAp) {
+                const float apStep = static_cast<float>(baseAp) / static_cast<float>(baseSegs);
+                const float overAp = (std::max)(0.0f, curAp - static_cast<float>(baseAp));
+                int bonusSegs = 0;
+                float bonusStep = apStep;
+                if (overAp > 0.01f) {
+                    const float tier1 = static_cast<float>(baseSegs + 3) * apStep;
+                    const float tier2 = static_cast<float>(baseSegs * 5) * apStep;
+                    float exact = 0.0f;
+                    if (overAp <= tier1) {
+                        exact = overAp / apStep;
+                    } else if (overAp <= tier2) {
+                        exact = static_cast<float>(baseSegs + 3) + (overAp - tier1) / (3.0f * apStep);
+                    } else {
+                        exact = static_cast<float>(baseSegs + 3) + (tier2 - tier1) / (3.0f * apStep) + (overAp - tier2) / (10.0f * apStep);
+                    }
+                    bonusSegs = std::clamp(static_cast<int>(std::lround(exact)), 1, maxBonusSegs);
+                    bonusStep = overAp / static_cast<float>(bonusSegs);
+                }
+                const int totalSegs = baseSegs + bonusSegs;
+                dst += "<div class=\"";
+                dst += rowCls;
+                if (totalSegs > baseSegs + 8) dst += " barcode";
+                else if (totalSegs > baseSegs + 2) dst += " dense";
+                dst += "\">";
+                for (int s = 0; s < totalSegs; ++s) {
+                    const bool isBonus = (s >= baseSegs);
+                    float f = isBonus
+                                  ? std::clamp((overAp - static_cast<float>(s - baseSegs) * bonusStep) / bonusStep, 0.0f, 1.0f) * 100.0f
+                                  : std::clamp((curAp - static_cast<float>(s) * apStep) / apStep, 0.0f, 1.0f) * 100.0f;
+                    char ab[16];
+                    std::snprintf(ab, sizeof(ab), "%.0f%%", f);
+                    dst += "<div class=\"";
+                    dst += segCls;
+                    dst += "\"><div class=\"";
+                    dst += fillCls;
+                    if (isBonus) dst += " over";
+                    dst += "\" style=\"width: ";
+                    dst += ab;
+                    dst += ";\"></div></div>";
+                }
+                dst += "</div>";
+            } else {
+                float apNorm = std::clamp(curAp / static_cast<float>((std::max)(1, maxArmor)), 0.0f, 1.0f);
+                dst += "<div class=\"";
+                dst += rowCls;
+                dst += "\">";
+                for (int s = 0; s < baseSegs; ++s) {
+                    float f = std::clamp(apNorm * static_cast<float>(baseSegs) - static_cast<float>(s), 0.0f, 1.0f) * 100.0f;
+                    char ab[16];
+                    std::snprintf(ab, sizeof(ab), "%.0f%%", f);
+                    dst += "<div class=\"";
+                    dst += segCls;
+                    dst += "\"><div class=\"";
+                    dst += fillCls;
+                    dst += "\" style=\"width: ";
+                    dst += ab;
+                    dst += ";\"></div></div>";
+                }
+                dst += "</div>";
+            }
+        };
+
         // Helper to build unified Division 2 Target Info strip (Players / NPC / Breakables)
-        auto buildTargetInfoHtml = [](const TargetInfoState& ti, bool fromRight) -> std::string {
+        auto buildTargetInfoHtml = [&](const TargetInfoState& ti, bool fromRight) -> std::string {
             std::string cls = "tl-target-wrap";
             if (ti.kind == TargetKind::Enemy) cls += " hostile";
             else if (ti.kind == TargetKind::Player || ti.kind == TargetKind::Ally) cls += " ally";
@@ -1703,38 +1752,41 @@ void UiHost::UpdateOverlayDom() {
             out += "</div>";
 
             if (ti.hasHealth) {
+                const bool isPlayerTgt = (ti.kind == TargetKind::Player);
                 const bool showArmor = (ti.hasArmor && ti.armor > 0);
-                float hpPct = ti.isInvincible
-                                  ? 100.0f
-                                  : std::clamp(static_cast<float>(ti.health) * 100.0f /
-                                                   static_cast<float>((std::max)(1, ti.maxHealth)),
-                                               0.0f, 100.0f);
+                const int baseHp = (std::max)(1, GetBaseMaxHealth());
                 out += "<div class=\"tgt-bars-col\">";
                 if (showArmor) {
-                    constexpr int kApSegs = 5;
-                    float apNorm = std::clamp(static_cast<float>(ti.armor) /
-                                                  static_cast<float>((std::max)(1, ti.maxArmor)),
-                                              0.0f, 1.0f);
-                    out += "<div class=\"tgt-ap-row\">";
-                    for (int s = 0; s < kApSegs; ++s) {
-                        float fill = std::clamp(apNorm * static_cast<float>(kApSegs) - static_cast<float>(s),
-                                                0.0f, 1.0f) * 100.0f;
-                        char abuf[20];
-                        std::snprintf(abuf, sizeof(abuf), "%.0f%%", fill);
-                        out += "<div class=\"tgt-ap-seg\"><div class=\"tgt-ap-fill\" style=\"width: ";
-                        out += abuf;
-                        out += ";\"></div></div>";
-                    }
-                    out += "</div>";
+                    appendBarcodeArmorHtml(out, ti.armor, ti.maxArmor, isPlayerTgt,
+                                           "tgt-ap-row", "tgt-ap-seg", "tgt-ap-fill", 5, 10);
                 }
-
-                char hbuf[20];
-                std::snprintf(hbuf, sizeof(hbuf), "%.1f%%", hpPct);
-                out += "<div class=\"tgt-hp-track\"><div class=\"tgt-hp-fill";
-                if (ti.isInvincible) out += " inv";
-                out += "\" style=\"width: ";
-                out += hbuf;
-                out += ";\"></div></div></div>";
+                if (isPlayerTgt && !ti.isInvincible && ti.health > baseHp) {
+                    float denom = static_cast<float>(ti.health);
+                    float basePct = std::clamp(static_cast<float>(baseHp) * 100.0f / denom, 0.0f, 100.0f);
+                    float overPct = std::clamp(100.0f - basePct, 0.0f, 100.0f);
+                    char bb[20], ob[20];
+                    std::snprintf(bb, sizeof(bb), "%.1f%%", basePct);
+                    std::snprintf(ob, sizeof(ob), "%.1f%%", overPct);
+                    out += "<div class=\"tgt-hp-track\"><div class=\"tgt-hp-fill\" style=\"width: ";
+                    out += bb;
+                    out += ";\"></div><div class=\"tgt-hp-over\" style=\"left: ";
+                    out += bb;
+                    out += "; width: ";
+                    out += ob;
+                    out += ";\"></div></div></div>";
+                } else {
+                    float denom = isPlayerTgt ? static_cast<float>(baseHp) : static_cast<float>((std::max)(1, ti.maxHealth));
+                    float hpPct = ti.isInvincible
+                                      ? 100.0f
+                                      : std::clamp(static_cast<float>(ti.health) * 100.0f / denom, 0.0f, 100.0f);
+                    char hbuf[20];
+                    std::snprintf(hbuf, sizeof(hbuf), "%.1f%%", hpPct);
+                    out += "<div class=\"tgt-hp-track\"><div class=\"tgt-hp-fill";
+                    if (ti.isInvincible) out += " inv";
+                    out += "\" style=\"width: ";
+                    out += hbuf;
+                    out += ";\"></div></div></div>";
+                }
 
                 out += "<div class=\"tgt-nums\">";
                 if (ti.isInvincible) {
@@ -1855,19 +1907,29 @@ void UiHost::UpdateOverlayDom() {
 
                     std::string shortName = ti.displayName;
                     if (shortName.size() > 24) shortName.resize(24);
+                    const bool isPlayerTgt = (ti.kind == TargetKind::Player);
                     const bool showArmor = (ti.hasArmor && ti.armor > 0);
+                    const int baseHp = (std::max)(1, GetBaseMaxHealth());
+                    const float curHpF = static_cast<float>((std::max)(0, ti.health));
+                    const float trailHpF = (std::max)(curHpF, ti.trailHealth);
+                    const float hpDenom = isPlayerTgt
+                                              ? (std::max)(static_cast<float>(baseHp), trailHpF)
+                                              : static_cast<float>((std::max)(1, ti.maxHealth));
+                    const bool hasOverHp = (isPlayerTgt && !ti.isInvincible && ti.health > baseHp);
                     float hpPct = ti.isInvincible
                                       ? 100.0f
-                                      : std::clamp(static_cast<float>(ti.health) * 100.0f /
-                                                       static_cast<float>((std::max)(1, ti.maxHealth)),
-                                                   0.0f, 100.0f);
+                                      : (hasOverHp
+                                             ? std::clamp(static_cast<float>(baseHp) * 100.0f / hpDenom, 0.0f, 100.0f)
+                                             : std::clamp(curHpF * 100.0f / hpDenom, 0.0f, 100.0f));
+                    float overHpPct = hasOverHp
+                                          ? std::clamp((curHpF - static_cast<float>(baseHp)) * 100.0f / hpDenom, 0.0f, 100.0f)
+                                          : 0.0f;
                     float trPct = ti.isInvincible
                                       ? 100.0f
-                                      : std::clamp((std::max)(static_cast<float>(ti.health), ti.trailHealth) * 100.0f /
-                                                       static_cast<float>((std::max)(1, ti.maxHealth)),
-                                                   hpPct, 100.0f);
-                    char hpPctBuf[24], trPctBuf[24], opBuf[48];
+                                      : std::clamp(trailHpF * 100.0f / hpDenom, hpPct + overHpPct, 100.0f);
+                    char hpPctBuf[24], overHpPctBuf[24], trPctBuf[24], opBuf[48];
                     std::snprintf(hpPctBuf, sizeof(hpPctBuf), "%.1f%%", hpPct);
+                    std::snprintf(overHpPctBuf, sizeof(overHpPctBuf), "%.1f%%", overHpPct);
                     std::snprintf(trPctBuf, sizeof(trPctBuf), "%.1f%%", trPct);
                     std::snprintf(opBuf, sizeof(opBuf), "opacity: %.2f; transform: translateX(%.1fdp);",
                                   ti.alpha, ti.slideY * 1.4f);
@@ -1894,20 +1956,8 @@ void UiHost::UpdateOverlayDom() {
                         sideRml += opBuf;
                         sideRml += "\">";
                         if (showArmor) {
-                            constexpr int kSegs = 8;
-                            float apNorm = std::clamp(static_cast<float>(ti.armor) /
-                                                          static_cast<float>((std::max)(1, ti.maxArmor)),
-                                                      0.0f, 1.0f);
-                            sideRml += "<div class=\"tcw-ap-row\">";
-                            for (int s = 0; s < kSegs; ++s) {
-                                float f = std::clamp(apNorm * static_cast<float>(kSegs) - static_cast<float>(s), 0.0f, 1.0f) * 100.0f;
-                                char ab[16];
-                                std::snprintf(ab, sizeof(ab), "%.0f%%", f);
-                                sideRml += "<div class=\"tcw-ap-seg\"><div class=\"tcw-ap-fill\" style=\"width: ";
-                                sideRml += ab;
-                                sideRml += ";\"></div></div>";
-                            }
-                            sideRml += "</div>";
+                            appendBarcodeArmorHtml(sideRml, ti.armor, ti.maxArmor, isPlayerTgt,
+                                                   "tcw-ap-row", "tcw-ap-seg", "tcw-ap-fill", 8, 18);
                         } else {
                             sideRml += "<div class=\"tcw-top-kicker\">";
                             sideRml += kickerTxt;
@@ -1920,31 +1970,44 @@ void UiHost::UpdateOverlayDom() {
                             if (ti.isInvincible) sideRml += " inv";
                             sideRml += "\" style=\"width: ";
                             sideRml += hpPctBuf;
-                            sideRml += ";\"></div></div>";
+                            sideRml += ";\"></div>";
+                            if (hasOverHp) {
+                                sideRml += "<div class=\"tcw-hp-over\" style=\"left: ";
+                                sideRml += hpPctBuf;
+                                sideRml += "; width: ";
+                                sideRml += overHpPctBuf;
+                                sideRml += ";\"></div>";
+                            }
+                            sideRml += "</div>";
                         }
                         sideRml += "<div class=\"tcw-tile glass-tile\"><img class=\"frosted-bg\" src=\"$backdrop_blur\" />";
                         sideRml += "<div class=\"tcw-brk tl\"></div><div class=\"tcw-brk bl\"></div><div class=\"tcw-tile-inner\"><div>";
                         sideRml += "<div class=\"tcw-top\"><span class=\"tcw-role\"><span class=\"tcd-dm\"></span>";
                         sideRml += shortRole;
                         sideRml += "</span><span class=\"tcw-right-meta\">";
-                        if (!distStr.empty()) {
-                            sideRml += distStr + " · ";
-                        }
+                        const char* deadTxt = (ti.kind == TargetKind::Breakable)
+                                                  ? Tr("tgt.broken", "\xE5\xB7\xB2\xE7\xA0\xB4\xE5\x9D\x8F")
+                                                  : Tr("tgt.killed", "\xE5\xB7\xB2\xE5\x87\xBB\xE6\x9D\x80");
+                        std::string pctLabel;
                         if (ti.hasHealth) {
-                            const char* deadTxt = (ti.kind == TargetKind::Breakable)
-                                                      ? Tr("tgt.broken", "\xE5\xB7\xB2\xE7\xA0\xB4\xE5\x9D\x8F")
-                                                      : Tr("tgt.killed", "\xE5\xB7\xB2\xE5\x87\xBB\xE6\x9D\x80");
-                            sideRml += ti.isInvincible ? "INV"
-                                       : (ti.killed ? deadTxt
-                                                    : (std::to_string(static_cast<int>(std::lround(hpPct))) + "%"));
+                            if (ti.isInvincible) pctLabel = "INV";
+                            else if (ti.killed) pctLabel = deadTxt;
+                            else if (!isPlayerTgt) pctLabel = std::to_string(static_cast<int>(std::lround(hpPct))) + "%";
                         }
+                        if (!distStr.empty()) {
+                            sideRml += distStr;
+                            if (!pctLabel.empty()) sideRml += " · ";
+                        }
+                        sideRml += pctLabel;
                         sideRml += "</span></div><div class=\"tcw-name\">" + EscapeRml(shortName) + "</div></div>";
                         sideRml += "<div class=\"tcw-bot\"><div class=\"tcd-nums\">";
                         if (ti.hasHealth) {
                             sideRml += "<div class=\"tcd-kv\"><span class=\"tcd-k\">";
                             sideRml += hpKey;
                             sideRml += "</span><span class=\"tcd-v\">";
-                            sideRml += ti.isInvincible ? "INV" : (std::to_string(ti.health) + "/" + std::to_string(ti.maxHealth));
+                            if (ti.isInvincible) sideRml += "INV";
+                            else if (isPlayerTgt) sideRml += std::to_string(ti.health);
+                            else sideRml += std::to_string(ti.health) + "/" + std::to_string(ti.maxHealth);
                             sideRml += "</span></div>";
                         }
                         if (showArmor) {
@@ -1980,7 +2043,7 @@ void UiHost::UpdateOverlayDom() {
                         sideRml += "</div>";
 
                         sideRml += "<div class=\"tcd-name-row\"><span class=\"tcd-name\">" + EscapeRml(shortName) + "</span>";
-                        if (ti.hasHealth) {
+                        if (ti.hasHealth && (ti.isInvincible || ti.killed || !isPlayerTgt)) {
                             const char* deadTxt = (ti.kind == TargetKind::Breakable)
                                                       ? Tr("tgt.broken", "\xE5\xB7\xB2\xE7\xA0\xB4\xE5\x9D\x8F")
                                                       : Tr("tgt.killed", "\xE5\xB7\xB2\xE5\x87\xBB\xE6\x9D\x80");
@@ -1993,20 +2056,8 @@ void UiHost::UpdateOverlayDom() {
                         sideRml += "</div>";
 
                         if (showArmor) {
-                            constexpr int kSegs = 6;
-                            float apNorm = std::clamp(static_cast<float>(ti.armor) /
-                                                          static_cast<float>((std::max)(1, ti.maxArmor)),
-                                                      0.0f, 1.0f);
-                            sideRml += "<div class=\"tcd-ap-row\">";
-                            for (int s = 0; s < kSegs; ++s) {
-                                float f = std::clamp(apNorm * static_cast<float>(kSegs) - static_cast<float>(s), 0.0f, 1.0f) * 100.0f;
-                                char ab[16];
-                                std::snprintf(ab, sizeof(ab), "%.0f%%", f);
-                                sideRml += "<div class=\"tcd-ap-seg\"><div class=\"tcd-ap-fill\" style=\"width: ";
-                                sideRml += ab;
-                                sideRml += ";\"></div></div>";
-                            }
-                            sideRml += "</div>";
+                            appendBarcodeArmorHtml(sideRml, ti.armor, ti.maxArmor, isPlayerTgt,
+                                                   "tcd-ap-row", "tcd-ap-seg", "tcd-ap-fill", 6, 18);
                         }
 
                         if (ti.hasHealth) {
@@ -2016,7 +2067,15 @@ void UiHost::UpdateOverlayDom() {
                             if (ti.isInvincible) sideRml += " inv";
                             sideRml += "\" style=\"width: ";
                             sideRml += hpPctBuf;
-                            sideRml += ";\"></div><div class=\"tcd-hp-cap\"></div></div>";
+                            sideRml += ";\"></div>";
+                            if (hasOverHp) {
+                                sideRml += "<div class=\"tcd-hp-over\" style=\"left: ";
+                                sideRml += hpPctBuf;
+                                sideRml += "; width: ";
+                                sideRml += overHpPctBuf;
+                                sideRml += ";\"></div>";
+                            }
+                            sideRml += "<div class=\"tcd-hp-cap\"></div></div>";
                         }
 
                         sideRml += "<div class=\"tcd-stats-row\"><div class=\"tcd-nums\">";
@@ -2024,7 +2083,9 @@ void UiHost::UpdateOverlayDom() {
                             sideRml += "<div class=\"tcd-kv\"><span class=\"tcd-k\">";
                             sideRml += hpKey;
                             sideRml += "</span><span class=\"tcd-v\">";
-                            sideRml += ti.isInvincible ? "INV" : (std::to_string(ti.health) + " / " + std::to_string(ti.maxHealth));
+                            if (ti.isInvincible) sideRml += "INV";
+                            else if (isPlayerTgt) sideRml += std::to_string(ti.health);
+                            else sideRml += std::to_string(ti.health) + " / " + std::to_string(ti.maxHealth);
                             sideRml += "</span></div>";
                         }
                         if (showArmor) {
@@ -2320,17 +2381,44 @@ void UiHost::UpdateOverlayDom() {
                 std::snprintf(vSty, sizeof(vSty), "opacity: %.2f; transform: translateX(%.1fdp);", vs.alpha, vs.slideX);
                 rml += "<div class=\"vote-card glass-tile\" style=\"";
                 rml += vSty;
-                rml += "\"><img class=\"frosted-bg\" src=\"$backdrop_blur\" /><div class=\"vote-stripe\"></div><div class=\"vote-body\">";
+                rml += "\"><img class=\"frosted-bg\" src=\"$backdrop_blur\" /><div class=\"vote-stripe\"></div>";
+                // Division 2 SHD orange horizontal scan sweep on vote pop-in (0.0s .. 0.34s)
+                const float vAge = static_cast<float>(hs.elapsedTime - vs.bornAt);
+                if (vAge >= 0.0f && vAge < 0.34f) {
+                    const float st = vAge / 0.34f;
+                    const float se = 1.0f - (1.0f - st) * (1.0f - st);
+                    const float leftPct = -28.0f + se * 140.0f;
+                    const float bOp = (st < 0.25f) ? (st / 0.25f) : (1.0f - (st - 0.25f) / 0.75f);
+                    char swSty[64];
+                    std::snprintf(swSty, sizeof(swSty), "left: %.1f%%; opacity: %.2f;", leftPct, std::clamp(bOp * 0.90f, 0.0f, 1.0f));
+                    rml += "<div class=\"shd-sweep-beam\" style=\"";
+                    rml += swSty;
+                    rml += "\"></div>";
+                }
+                rml += "<div class=\"vote-body\">";
                 rml += "<div class=\"vote-kicker\"><div class=\"isac-diamond\"></div><span>SHD // SQUAD VOTE</span></div>";
                 rml += "<div class=\"vote-prompt\">" + EscapeRml(vs.prompt) + "</div>";
                 rml += "<div class=\"vote-actions\">";
-                rml += "<div id=\"vote-btn-yes\" class=\"vote-btn yes\"><span class=\"vote-key\">1</span><span class=\"vote-lbl\">" +
+                const std::string yesCls = (vs.castChoice == 1) ? "vote-btn yes confirmed" : "vote-btn yes";
+                const std::string noCls = (vs.castChoice == 2) ? "vote-btn no confirmed" : "vote-btn no";
+                rml += "<div id=\"vote-btn-yes\" class=\"" + yesCls + "\"><span class=\"vote-key\">1</span><span class=\"vote-lbl\">" +
                        EscapeRml(vs.yesLabel) + "</span></div>";
-                rml += "<div id=\"vote-btn-no\" class=\"vote-btn no\"><span class=\"vote-key\">2</span><span class=\"vote-lbl\">" +
+                rml += "<div id=\"vote-btn-no\" class=\"" + noCls + "\"><span class=\"vote-key\">2</span><span class=\"vote-lbl\">" +
                        EscapeRml(vs.noLabel) + "</span></div>";
                 rml += "</div>";
                 rml += "<div class=\"vote-foot\">" + TrStr("vote.footer", "\xE6\x95\xB0\xE5\xAD\x97\xE9\x94\xAE 1 / 2 \xC2\xB7 \xE6\x8C\x89\xE4\xBD\x8F Alt \xE9\xBC\xA0\xE6\xA0\x87\xE7\x82\xB9\xE9\x80\x89") + "</div>";
-                rml += "</div></div>";
+                rml += "</div>";
+                // Subtle bottom countdown progress bar
+                if (vs.expireAt > vs.bornAt) {
+                    const double totalDur = (std::max)(1.0, vs.expireAt - vs.bornAt);
+                    const float remPct = std::clamp(static_cast<float>((vs.expireAt - hs.elapsedTime) / totalDur) * 100.0f, 0.0f, 100.0f);
+                    char tmSty[32];
+                    std::snprintf(tmSty, sizeof(tmSty), "width: %.1f%%;", remPct);
+                    rml += "<div class=\"vote-timer-track\"><div class=\"vote-timer-fill\" style=\"";
+                    rml += tmSty;
+                    rml += "\"></div></div>";
+                }
+                rml += "</div>";
             }
         }
         if (rml != lastVoteRml_) {
@@ -2373,6 +2461,1018 @@ void UiHost::UpdateOverlayDom() {
         }
     }
 
+    // 3b. Open Bridge v2 Declarative Server-Defined Building-Block Widgets
+    bool bridgeWpnWidgetActive = false;
+    if (Rml::Element* wgtEl = overlayDoc_->GetElementById("widgets-slot")) {
+        std::string rml;
+        if (IsBridgeEnabled()) {
+            const bool dragPreview = ConfigMenu::Instance().IsDragMode();
+            const float effOvScale = GetEffectiveOverlayScale();
+            auto splitStrLocal = [](const std::string& s, char d) {
+                std::vector<std::string> out;
+                size_t pos = 0;
+                while (pos <= s.size()) {
+                    size_t f = s.find(d, pos);
+                    if (f == std::string::npos) { out.push_back(s.substr(pos)); break; }
+                    out.push_back(s.substr(pos, f - pos));
+                    pos = f + 1;
+                }
+                return out;
+            };
+            for (const auto& bw : br.GetWidgets()) {
+                if (!br.IsWidgetEnabled(bw.id)) continue;
+                if (!bw.active && !dragPreview) continue;
+                const float alpha = bw.active ? bw.alpha : 0.88f;
+                if (alpha <= 0.01f) continue;
+                if (bw.active && bw.hasWpnIcon) bridgeWpnWidgetActive = true;
+
+                const float wx = br.GetWidgetX(bw.id);
+                const float wy = br.GetWidgetY(bw.id);
+                const float wsc = br.GetWidgetScale(bw.id) * effOvScale;
+                const bool isBanner = (bw.style == "banner");
+                const bool isFrameless = (bw.style == "frameless" || bw.style == "frameless_c");
+                const bool isCentered = (isBanner || bw.style == "frameless_c");
+                const bool alignRight = (!isCentered && wx >= 50.0f);
+
+                char ancSty[192];
+                if (isCentered) {
+                    std::snprintf(ancSty, sizeof(ancSty),
+                                  "left: %.2f%%; top: %.2f%%; width: %.0fdp; transform: translateX(-50%%) translateY(%.1fdp) scale(%.2f); transform-origin: center top; opacity: %.2f;",
+                                  wx, wy, bw.widthDp, bw.active ? -bw.slidePx * 0.45f : 0.0f, wsc, alpha);
+                } else if (alignRight) {
+                    std::snprintf(ancSty, sizeof(ancSty),
+                                  "right: %.2f%%; top: %.2f%%; width: %.0fdp; transform: translateX(%.1fdp) scale(%.2f); transform-origin: right top; opacity: %.2f;",
+                                  (std::max)(0.0f, 100.0f - wx), wy, bw.widthDp, bw.active ? bw.slidePx : 0.0f, wsc, alpha);
+                } else {
+                    std::snprintf(ancSty, sizeof(ancSty),
+                                  "left: %.2f%%; top: %.2f%%; width: %.0fdp; transform: translateX(%.1fdp) scale(%.2f); transform-origin: left top; opacity: %.2f;",
+                                  wx, wy, bw.widthDp, bw.active ? -bw.slidePx : 0.0f, wsc, alpha);
+                }
+
+                auto lookupVal = [&](const std::string& k, const std::string& fallback) -> std::string {
+                    if (!k.empty()) {
+                        auto it = bw.values.find(k);
+                        if (it != bw.values.end()) return it->second;
+                    }
+                    return fallback;
+                };
+                auto lookupOpt = [&](const std::string& optK, bool fallbackDef) -> bool {
+                    if (optK.empty()) return fallbackDef;
+                    bool defV = fallbackDef;
+                    for (const auto& o : bw.options) {
+                        if (o.key == optK) { defV = o.defaultVal; break; }
+                    }
+                    return br.GetWidgetOpt(bw.id, optK, defV);
+                };
+
+                const std::string cardStyleCls = isFrameless ? "frameless" : bw.style;
+                std::string extraCardCls;
+                if (!isFrameless && alignRight) extraCardCls += " align-right";
+                if (!isFrameless && !IsBlurEnabled()) extraCardCls += " no-blur";
+                rml += "<div class=\"wgt-anchor\" style=\"";
+                rml += ancSty;
+                rml += "\"><div class=\"wgt-card style-" + cardStyleCls + extraCardCls + "\"";
+                if (!isFrameless) {
+                    rml += alignRight ? (" style=\"border-right-color: " + bw.accentHex + ";\"")
+                                      : (" style=\"border-left-color: " + bw.accentHex + ";\"");
+                }
+                rml += ">";
+                if (!isFrameless && bw.style != "minimal" && IsBlurEnabled()) {
+                    rml += "<img class=\"frosted-bg\" src=\"$backdrop_blur\" />";
+                }
+                if (isBanner && bw.active) {
+                    double bAge = hs.elapsedTime - bw.bornAt;
+                    if (bAge >= 0.04 && bAge <= 0.52) {
+                        float bt = static_cast<float>((bAge - 0.04) / 0.48);
+                        float bx = -90.0f + (1.0f - (1.0f - bt) * (1.0f - bt)) * (bw.widthDp + 180.0f);
+                        float bop = std::sin(bt * 3.14159f) * 0.88f;
+                        char bsBuf[96];
+                        std::snprintf(bsBuf, sizeof(bsBuf), "opacity: %.2f; transform: translateX(%.1fdp);", bop, bx);
+                        rml += "<div class=\"shd-sweep-beam gold\" style=\"";
+                        rml += bsBuf;
+                        rml += "\"></div>";
+                    }
+                }
+                rml += "<div class=\"wgt-inner\">";
+
+                // Sandboxed HTML/RML+CSS Template Renderer (WTPL / WTPL+) with {{key}} data binding & opt/if control
+                if (!bw.templateRml.empty()) {
+                    auto trimView = [](std::string s) -> std::string {
+                        size_t a = 0;
+                        while (a < s.size() && std::isspace(static_cast<unsigned char>(s[a]))) ++a;
+                        size_t b = s.size();
+                        while (b > a && std::isspace(static_cast<unsigned char>(s[b - 1]))) --b;
+                        return s.substr(a, b - a);
+                    };
+                    auto toLowerAscii = [](std::string s) -> std::string {
+                        for (char& ch : s) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+                        return s;
+                    };
+                    auto resolveExpr = [&](const std::string& rawExpr) -> std::string {
+                        std::string expr = trimView(rawExpr);
+                        if (expr.empty()) return {};
+                        if (expr == "_accent") return bw.accentHex;
+                        if (expr.size() >= 2 && expr.back() == '%') {
+                            std::string k = expr.substr(0, expr.size() - 1);
+                            std::string v = lookupVal(k, "");
+                            float pct = 0.0f;
+                            size_t sl = v.find('/');
+                            if (sl != std::string::npos) {
+                                float cur = static_cast<float>(std::atof(v.substr(0, sl).c_str()));
+                                float mx = (std::max)(0.001f, static_cast<float>(std::atof(v.substr(sl + 1).c_str())));
+                                pct = std::clamp(cur * 100.0f / mx, 0.0f, 100.0f);
+                            } else if (!v.empty()) {
+                                pct = std::clamp(static_cast<float>(std::atof(v.c_str())), 0.0f, 100.0f);
+                            }
+                            char pb[20];
+                            std::snprintf(pb, sizeof(pb), "%.1f%%", pct);
+                            return pb;
+                        }
+                        size_t colon = expr.find(':');
+                        if (colon != std::string::npos && colon > 0 && colon + 1 < expr.size()) {
+                            std::string k = expr.substr(0, colon);
+                            std::string fn = toLowerAscii(expr.substr(colon + 1));
+                            std::string v = lookupVal(k, "");
+                            if (fn == "cur" || fn == "max" || fn == "pct") {
+                                size_t sl = v.find('/');
+                                float cur = (sl != std::string::npos) ? static_cast<float>(std::atof(v.substr(0, sl).c_str()))
+                                                                      : static_cast<float>(std::atof(v.c_str()));
+                                float mx = (sl != std::string::npos) ? (std::max)(0.001f, static_cast<float>(std::atof(v.substr(sl + 1).c_str()))) : 100.0f;
+                                if (fn == "cur") return (sl != std::string::npos) ? v.substr(0, sl) : v;
+                                if (fn == "max") return (sl != std::string::npos) ? v.substr(sl + 1) : "100";
+                                char pb[20];
+                                std::snprintf(pb, sizeof(pb), "%.1f%%", std::clamp(cur * 100.0f / mx, 0.0f, 100.0f));
+                                return pb;
+                            }
+                            if (fn == "sec" || fn == "t%") {
+                                size_t sl = v.find('/');
+                                float rem0 = (sl != std::string::npos) ? static_cast<float>(std::atof(v.substr(0, sl).c_str()))
+                                                                       : static_cast<float>(std::atof(v.c_str()));
+                                float mx = (sl != std::string::npos) ? (std::max)(0.05f, static_cast<float>(std::atof(v.substr(sl + 1).c_str())))
+                                                                     : (std::max)(0.05f, rem0);
+                                double updatedAt = hs.elapsedTime;
+                                auto uit = bw.valueUpdatedAt.find(k);
+                                if (uit != bw.valueUpdatedAt.end()) updatedAt = uit->second;
+                                float elapsed = static_cast<float>((std::max)(0.0, hs.elapsedTime - updatedAt));
+                                float rem = (std::max)(0.0f, rem0 - elapsed);
+                                if (fn == "t%") {
+                                    char pb[20];
+                                    std::snprintf(pb, sizeof(pb), "%.1f%%", std::clamp(rem * 100.0f / mx, 0.0f, 100.0f));
+                                    return pb;
+                                }
+                                if (rem <= 0.05f) return TrStr("wgt.ready", "\xE5\xB0\xB1\xE7\xBB\xAA");
+                                char tb[20];
+                                std::snprintf(tb, sizeof(tb), "%.1fs", rem);
+                                return tb;
+                            }
+                            if (fn == "wpn") {
+                                return v.empty() ? std::string() : ("$wpn_icon:" + v);
+                            }
+                        }
+                        return lookupVal(expr, "");
+                    };
+                    auto expandVars = [&](const std::string& in) -> std::string {
+                        std::string out;
+                        out.reserve(in.size() + 16);
+                        size_t pos = 0;
+                        while (pos < in.size()) {
+                            size_t op = in.find("{{", pos);
+                            if (op == std::string::npos) { out.append(in, pos, std::string::npos); break; }
+                            out.append(in, pos, op - pos);
+                            size_t cl = in.find("}}", op + 2);
+                            if (cl == std::string::npos) { out.append(in, op, std::string::npos); break; }
+                            out += resolveExpr(in.substr(op + 2, cl - op - 2));
+                            pos = cl + 2;
+                        }
+                        return out;
+                    };
+                    auto sanitizeCssStyle = [&](const std::string& rawCss) -> std::string {
+                        static const std::unordered_set<std::string> kAllowedProps = {
+                            "display", "flex", "flex-direction", "flex-wrap", "flex-grow", "flex-shrink",
+                            "align-items", "align-self", "justify-content", "box-sizing", "overflow", "vertical-align",
+                            "width", "height", "min-width", "max-width", "min-height", "max-height",
+                            "margin", "margin-top", "margin-right", "margin-bottom", "margin-left",
+                            "padding", "padding-top", "padding-right", "padding-bottom", "padding-left",
+                            "border", "border-top", "border-right", "border-bottom", "border-left",
+                            "border-color", "border-top-color", "border-right-color", "border-bottom-color", "border-left-color",
+                            "border-width", "border-radius", "background-color", "color", "opacity",
+                            "font-size", "font-weight", "letter-spacing", "line-height", "text-align", "white-space",
+                            "font-family", "font-effect", "image-color",
+                            "position", "left", "top", "right", "bottom", "transform"
+                        };
+                        std::string out;
+                        for (const auto& decl : splitStrLocal(rawCss, ';')) {
+                            size_t col = decl.find(':');
+                            if (col == std::string::npos) continue;
+                            std::string prop = toLowerAscii(trimView(decl.substr(0, col)));
+                            std::string val = trimView(expandVars(decl.substr(col + 1)));
+                            if (prop.empty() || val.empty() || !kAllowedProps.count(prop)) continue;
+                            std::string lowVal = toLowerAscii(val);
+                            // Hard security checks: reject quotes, angle brackets, semicolons, url(), fixed positioning, wild transforms
+                            if (val.find_first_of("\"'<>\\;") != std::string::npos) continue;
+                            if (lowVal.find("url(") != std::string::npos || lowVal.find("expression") != std::string::npos) continue;
+                            if (prop == "position" && lowVal != "relative" && lowVal != "absolute") continue;
+                            if (prop == "transform" && lowVal.rfind("rotate(", 0) != 0 && lowVal != "none") continue;
+                            if (prop == "font-family" && lowVal.find("rajdhani") == std::string::npos && lowVal.find("yahei") == std::string::npos) continue;
+                            if (prop == "font-effect" && lowVal.rfind("shadow(", 0) != 0 && lowVal != "none") continue;
+                            if (!out.empty()) out += ' ';
+                            out += prop;
+                            out += ": ";
+                            out += val;
+                            out += ';';
+                        }
+                        return out;
+                    };
+                    auto sanitizeImgSrc = [&](const std::string& rawSrc) -> std::string {
+                        std::string s = trimView(expandVars(rawSrc));
+                        if (s.empty() || s.size() > 80) return {};
+                        if (s.find("..") != std::string::npos && s.rfind("../icons/", 0) != 0) return {};
+                        if (s.find('\\') != std::string::npos || s.find('"') != std::string::npos || s.find('<') != std::string::npos) return {};
+                        if (s == "$backdrop_blur") return s;
+                        if (s.rfind("$wpn_icon:", 0) == 0) {
+                            std::string sprKey = s.substr(10);
+                            if (sprKey.empty() || sprKey.find(':') != std::string::npos || sprKey.find("..") != std::string::npos) return {};
+                            if (renderInterface_ && renderInterface_->IsReady()) {
+                                WeaponIconCache::Instance().GetOrLoad(renderInterface_->GetGl(), sprKey);
+                            }
+                            return s;
+                        }
+                        if (s.rfind("../icons/", 0) == 0 && s.size() > 13 && s.substr(s.size() - 4) == ".tga") {
+                            std::string fname = s.substr(9);
+                            if (fname.find('/') != std::string::npos || fname.find("..") != std::string::npos) return {};
+                            return s;
+                        }
+                        return {};
+                    };
+
+                    const std::string& tpl = bw.templateRml;
+                    std::vector<std::string> openTags;
+                    int skipDepth = 0;
+                    int emittedElems = 0;
+                    std::string tplOut;
+                    tplOut.reserve(tpl.size() + 256);
+
+                    size_t pos = 0;
+                    while (pos < tpl.size() && tplOut.size() < 12288) {
+                        size_t lt = tpl.find('<', pos);
+                        if (lt == std::string::npos) {
+                            if (skipDepth == 0) {
+                                std::string txt = expandVars(tpl.substr(pos));
+                                auto lines = splitStrLocal(txt, '~');
+                                for (size_t li = 0; li < lines.size(); ++li) {
+                                    if (li > 0) tplOut += "<br />";
+                                    tplOut += EscapeRml(lines[li]);
+                                }
+                            }
+                            break;
+                        }
+                        if (lt > pos && skipDepth == 0) {
+                            std::string txt = expandVars(tpl.substr(pos, lt - pos));
+                            auto lines = splitStrLocal(txt, '~');
+                            for (size_t li = 0; li < lines.size(); ++li) {
+                                if (li > 0) tplOut += "<br />";
+                                tplOut += EscapeRml(lines[li]);
+                            }
+                        }
+                        size_t gt = tpl.find('>', lt + 1);
+                        if (gt == std::string::npos) break;
+                        std::string rawTag = trimView(tpl.substr(lt + 1, gt - lt - 1));
+                        pos = gt + 1;
+                        if (rawTag.empty() || rawTag[0] == '!') continue;
+
+                        if (rawTag[0] == '/') {
+                            std::string closeName = toLowerAscii(trimView(rawTag.substr(1)));
+                            if (skipDepth > 0) {
+                                --skipDepth;
+                            } else if (!openTags.empty() && openTags.back() == closeName) {
+                                tplOut += "</" + closeName + ">";
+                                openTags.pop_back();
+                            }
+                            continue;
+                        }
+
+                        bool selfClose = (!rawTag.empty() && rawTag.back() == '/');
+                        if (selfClose) rawTag = trimView(rawTag.substr(0, rawTag.size() - 1));
+
+                        size_t sp = 0;
+                        while (sp < rawTag.size() && !std::isspace(static_cast<unsigned char>(rawTag[sp]))) ++sp;
+                        std::string tagName = toLowerAscii(rawTag.substr(0, sp));
+                        const bool isVoid = (tagName == "img" || tagName == "br");
+                        const bool allowedTag = (tagName == "div" || tagName == "span" || tagName == "img" || tagName == "br");
+
+                        if (skipDepth > 0) {
+                            if (!selfClose && !isVoid) ++skipDepth;
+                            continue;
+                        }
+                        if (!allowedTag || emittedElems >= 96 || openTags.size() >= 12) {
+                            if (!selfClose && !isVoid) ++skipDepth;
+                            continue;
+                        }
+
+                        // Parse safe attributes (class, style, src, opt, if)
+                        std::string attrClass, attrStyle, attrSrc, attrOpt, attrIf;
+                        size_t ap = sp;
+                        while (ap < rawTag.size()) {
+                            while (ap < rawTag.size() && std::isspace(static_cast<unsigned char>(rawTag[ap]))) ++ap;
+                            if (ap >= rawTag.size()) break;
+                            size_t kStart = ap;
+                            while (ap < rawTag.size() && rawTag[ap] != '=' && !std::isspace(static_cast<unsigned char>(rawTag[ap]))) ++ap;
+                            std::string ak = toLowerAscii(rawTag.substr(kStart, ap - kStart));
+                            while (ap < rawTag.size() && std::isspace(static_cast<unsigned char>(rawTag[ap]))) ++ap;
+                            std::string av;
+                            if (ap < rawTag.size() && rawTag[ap] == '=') {
+                                ++ap;
+                                while (ap < rawTag.size() && std::isspace(static_cast<unsigned char>(rawTag[ap]))) ++ap;
+                                if (ap < rawTag.size() && (rawTag[ap] == '"' || rawTag[ap] == '\'')) {
+                                    char q = rawTag[ap++];
+                                    size_t vStart = ap;
+                                    while (ap < rawTag.size() && rawTag[ap] != q) ++ap;
+                                    av = rawTag.substr(vStart, ap - vStart);
+                                    if (ap < rawTag.size()) ++ap;
+                                } else {
+                                    size_t vStart = ap;
+                                    while (ap < rawTag.size() && !std::isspace(static_cast<unsigned char>(rawTag[ap]))) ++ap;
+                                    av = rawTag.substr(vStart, ap - vStart);
+                                }
+                            }
+                            if (ak == "class") attrClass = av;
+                            else if (ak == "style") attrStyle = av;
+                            else if (ak == "src") attrSrc = av;
+                            else if (ak == "opt" || ak == "data-opt") attrOpt = av;
+                            else if (ak == "if" || ak == "data-if") attrIf = av;
+                        }
+
+                        // Evaluate zero-latency opt= and if= visibility guards
+                        bool condOk = true;
+                        if (!attrOpt.empty() && !lookupOpt(trimView(attrOpt), true)) condOk = false;
+                        if (condOk && !attrIf.empty()) {
+                            std::string ik = trimView(attrIf);
+                            bool invert = (!ik.empty() && ik[0] == '!');
+                            if (invert) ik = trimView(ik.substr(1));
+                            std::string iv = trimView(lookupVal(ik, ""));
+                            bool truthy = (!iv.empty() && iv != "0" && toLowerAscii(iv) != "false");
+                            if (invert ? truthy : !truthy) condOk = false;
+                        }
+                        if (!condOk) {
+                            if (!selfClose && !isVoid) ++skipDepth;
+                            continue;
+                        }
+
+                        if (tagName == "img") {
+                            std::string safeSrc = sanitizeImgSrc(attrSrc);
+                            if (safeSrc.empty()) continue;
+                            std::string safeCls;
+                            for (char ch : expandVars(attrClass)) {
+                                if (std::isalnum(static_cast<unsigned char>(ch)) || ch == '_' || ch == '-' || ch == ' ') safeCls.push_back(ch);
+                            }
+                            std::string safeSty = sanitizeCssStyle(attrStyle);
+                            tplOut += "<img";
+                            if (!safeCls.empty()) tplOut += " class=\"" + safeCls + "\"";
+                            tplOut += " src=\"" + safeSrc + "\"";
+                            if (!safeSty.empty()) tplOut += " style=\"" + safeSty + "\"";
+                            tplOut += " />";
+                            ++emittedElems;
+                            continue;
+                        }
+                        if (tagName == "br") {
+                            tplOut += "<br />";
+                            ++emittedElems;
+                            continue;
+                        }
+
+                        std::string safeCls;
+                        for (char ch : expandVars(attrClass)) {
+                            if (std::isalnum(static_cast<unsigned char>(ch)) || ch == '_' || ch == '-' || ch == ' ') safeCls.push_back(ch);
+                        }
+                        std::string safeSty = sanitizeCssStyle(attrStyle);
+                        tplOut += "<" + tagName;
+                        if (!safeCls.empty()) tplOut += " class=\"" + safeCls + "\"";
+                        if (!safeSty.empty()) tplOut += " style=\"" + safeSty + "\"";
+                        if (selfClose) {
+                            tplOut += " />";
+                        } else {
+                            tplOut += ">";
+                            openTags.push_back(tagName);
+                        }
+                        ++emittedElems;
+                    }
+                    // Auto-balance any unclosed tags so malformed templates can NEVER break RmlUi XML parsing!
+                    while (!openTags.empty()) {
+                        tplOut += "</" + openTags.back() + ">";
+                        openTags.pop_back();
+                    }
+                    rml += tplOut;
+                } else for (const auto& blk : bw.blocks) {
+                    if (!blk.optKey.empty() && !lookupOpt(blk.optKey, true)) continue;
+
+                    const std::string& col = blk.colorHex.empty() ? bw.accentHex : blk.colorHex;
+                    if (blk.type == WidgetBlockType::Header) {
+                        std::string titleTxt = lookupVal(blk.key, blk.label);
+                        std::string badgeTxt = !blk.styleArg.empty() ? lookupVal(blk.styleArg, "") : "";
+                        rml += "<div class=\"wgt-hdr\"><div class=\"wgt-hdr-left\">"
+                               "<span class=\"wgt-hdr-dm\" style=\"background-color: " + col + ";\"></span>"
+                               "<span class=\"wgt-hdr-title\">" + EscapeRml(titleTxt) + "</span></div>";
+                        if (!badgeTxt.empty()) {
+                            rml += "<span class=\"wgt-hdr-badge\" style=\"border-color: " + col + ";\">" + EscapeRml(badgeTxt) + "</span>";
+                        }
+                        rml += "</div>";
+                    } else if (blk.type == WidgetBlockType::Text) {
+                        std::string txt = lookupVal(blk.key, blk.label);
+                        if (txt.empty()) continue;
+                        if (blk.styleArg == "sub") {
+                            auto items = splitStrLocal(txt, ';');
+                            rml += "<div class=\"gear-sub-row\">";
+                            bool firstSub = true;
+                            for (const auto& it : items) {
+                                if (it.empty()) continue;
+                                if (!firstSub) rml += "<span class=\"gear-sub-sep\">|</span>";
+                                rml += "<span class=\"gear-sub-item\">" + EscapeRml(it) + "</span>";
+                                firstSub = false;
+                            }
+                            rml += "</div>";
+                        } else if (blk.styleArg == "summary") {
+                            // 1:1 Division 2 Streak Settled Summary Card ("kicker;big;sub;ttlSec")
+                            if (blk.timerRemain <= 0.0f && !dragPreview) continue;
+                            auto parts = splitStrLocal(txt, ';');
+                            std::string kicker = (parts.size() >= 1) ? parts[0] : "";
+                            std::string bigTxt = (parts.size() >= 2) ? parts[1] : "";
+                            std::string subTxt = (parts.size() >= 3) ? parts[2] : "";
+                            float sAlpha = 1.0f;
+                            float sSlide = 0.0f;
+                            if (!dragPreview && blk.timerMax > 0.1f) {
+                                float elapsed = blk.timerMax - blk.timerRemain;
+                                float inE = std::clamp(elapsed / 0.20f, 0.0f, 1.0f);
+                                float invIn = 1.0f - inE;
+                                float easeIn = 1.0f - invIn * invIn * invIn;
+                                float outE = std::clamp(blk.timerRemain / 0.40f, 0.0f, 1.0f);
+                                sAlpha = easeIn * outE;
+                                sSlide = (1.0f - easeIn) * 24.0f + (1.0f - outE) * 14.0f;
+                            }
+                            char sumSty[80];
+                            std::snprintf(sumSty, sizeof(sumSty), "opacity: %.2f; transform: translateX(%.1fdp);", sAlpha, sSlide);
+                            rml += "<div class=\"summary-card glass-tile\" style=\"" + std::string(sumSty) + "\">";
+                            if (IsBlurEnabled()) rml += "<img class=\"frosted-bg\" src=\"$backdrop_blur\" />";
+                            rml += "<div class=\"summary-inner\">";
+                            if (!kicker.empty()) rml += "<div class=\"summary-kicker\">" + EscapeRml(kicker) + "</div>";
+                            if (!bigTxt.empty()) rml += "<div class=\"summary-big\">" + EscapeRml(bigTxt) + "</div>";
+                            if (!subTxt.empty()) rml += "<div class=\"summary-sub\">" + EscapeRml(subTxt) + "</div>";
+                            rml += "</div></div>";
+                        } else if (blk.styleArg == "banner") {
+                            // 1:1 Division 2 Golden SHD Level-Up / Proficiency Banner ("kicker;title;sub")
+                            auto parts = splitStrLocal(txt, ';');
+                            std::string kicker = (parts.size() >= 1) ? parts[0] : "";
+                            std::string title = (parts.size() >= 2) ? parts[1] : "";
+                            std::string sub = (parts.size() >= 3) ? parts[2] : "";
+                            double bAge = (std::max)(0.0, hs.elapsedTime - bw.bornAt);
+                            float inT = std::clamp(static_cast<float>(bAge / 0.22), 0.0f, 1.0f);
+                            float inv = 1.0f - inT;
+                            float scaleX = 0.80f + 0.20f * (1.0f - inv * inv * inv);
+                            float slideY = -12.0f * (inv * inv);
+                            char wrapSty[112];
+                            std::snprintf(wrapSty, sizeof(wrapSty),
+                                          "transform: translateY(%.1fdp) scaleX(%.3f);",
+                                          bw.active ? slideY : 0.0f, bw.active ? scaleX : 1.0f);
+                            std::string sweepHtml;
+                            if (bw.active && bAge >= 0.05 && bAge <= 0.45) {
+                                float st = static_cast<float>((bAge - 0.05) / 0.40);
+                                float sinv = 1.0f - st;
+                                float sx = -105.0f + (1.0f - sinv * sinv) * 705.0f;
+                                float sop = std::sin(st * 3.14159f) * 0.88f;
+                                char sBuf[96];
+                                std::snprintf(sBuf, sizeof(sBuf), "opacity: %.2f; transform: translateX(%.1fdp);", sop, sx);
+                                sweepHtml = "<div class=\"shd-sweep-beam gold\" style=\"" + std::string(sBuf) + "\"></div>";
+                            }
+                            rml += "<div class=\"isac-wrap\" style=\"" + std::string(wrapSty) + "\">"
+                                   "<div class=\"isac-main glass-tile levelup\">";
+                            if (IsBlurEnabled()) rml += "<img class=\"frosted-bg\" src=\"$backdrop_blur\" />";
+                            rml += sweepHtml + "<div class=\"isac-main-inner\">";
+                            if (!kicker.empty()) {
+                                rml += "<div class=\"isac-kicker\"><div class=\"isac-diamond\"></div><span>" +
+                                       EscapeRml(kicker) + "</span></div>";
+                            }
+                            rml += "<div class=\"isac-title\">" + EscapeRml(title) + "</div>"
+                                   "</div><div class=\"isac-accent-bar\"></div></div>";
+                            if (!sub.empty()) {
+                                rml += "<div class=\"isac-sub glass-tile\">";
+                                if (IsBlurEnabled()) rml += "<img class=\"frosted-bg\" src=\"$backdrop_blur\" />";
+                                rml += "<div class=\"isac-sub-inner\">" + EscapeRml(sub) + "</div></div>";
+                            }
+                            rml += "</div>";
+                        } else {
+                            std::string szCls = (blk.styleArg == "sm" || blk.styleArg == "lg") ? (" " + blk.styleArg) : "";
+                            std::string styAttr = blk.colorHex.empty() ? "" : (" style=\"color: " + blk.colorHex + ";\"");
+                            size_t s = 0;
+                            while (s <= txt.size()) {
+                                size_t tilde = txt.find('~', s);
+                                std::string part = (tilde == std::string::npos) ? txt.substr(s) : txt.substr(s, tilde - s);
+                                rml += "<div class=\"wgt-text" + szCls + "\"" + styAttr + ">" + EscapeRml(part) + "</div>";
+                                if (tilde == std::string::npos) break;
+                                s = tilde + 1;
+                            }
+                        }
+                    } else if (blk.type == WidgetBlockType::Kv) {
+                        std::string v = lookupVal(blk.key, "--");
+                        rml += "<div class=\"wgt-kv\"><span class=\"wgt-kv-k\">" + EscapeRml(blk.label) +
+                               "</span><span class=\"wgt-kv-v\" style=\"color: " + col + ";\">" + EscapeRml(v) + "</span></div>";
+                    } else if (blk.type == WidgetBlockType::Bar) {
+                        std::string rawV = lookupVal(blk.key, "");
+                        if (blk.styleArg == "hero") {
+                            // 1:1 Division 2 16-segment Golden/Red Hero Boss Bar
+                            // Format: "hp/max;affix;name" (empty hides this slot!)
+                            if (rawV.empty()) continue;
+                            auto parts = splitStrLocal(rawV, ';');
+                            std::string nums = parts[0];
+                            std::string affix = (parts.size() >= 2) ? parts[1] : "";
+                            std::string bName = (parts.size() >= 3 && !parts[2].empty()) ? parts[2] : blk.label;
+                            size_t sl = nums.find('/');
+                            std::string dispNums = nums;
+                            if (sl != std::string::npos) {
+                                dispNums = nums.substr(0, sl) + " / " + nums.substr(sl + 1);
+                            }
+                            char pctBuf[24], trBuf[24];
+                            std::snprintf(pctBuf, sizeof(pctBuf), "%.1f%%", blk.smoothPct);
+                            std::snprintf(trBuf, sizeof(trBuf), "%.1f%%", (std::max)(blk.smoothPct, blk.trailPct));
+                            bool crit = (blk.smoothPct <= 25.0f);
+
+                            rml += "<div class=\"boss-entry\"><div class=\"boss-head\"><div class=\"boss-title-group\">"
+                                   "<div class=\"boss-emblem\"></div>";
+                            for (const auto& chip : ExtractAffixChips(affix)) {
+                                rml += "<span class=\"boss-affix-chip\">" + EscapeRml(chip) + "</span>";
+                            }
+                            rml += "<span class=\"boss-name\">" + EscapeRml(bName) + "</span></div>"
+                                   "<span class=\"boss-nums\">" + EscapeRml(dispNums) + "</span></div>"
+                                   "<div class=\"boss-bar-outer\">"
+                                   "<div class=\"boss-bar-trail\" style=\"width: " + std::string(trBuf) + ";\"></div>"
+                                   "<div class=\"" + std::string(crit ? "boss-bar-fill critical" : "boss-bar-fill") +
+                                   "\" style=\"width: " + std::string(pctBuf) + ";\"></div>";
+                            double bossAge = hs.elapsedTime - bw.bornAt;
+                            if (bw.active && bossAge >= 0.04 && bossAge <= 0.46) {
+                                float bt = static_cast<float>((bossAge - 0.04) / 0.42);
+                                float bx = -90.0f + (1.0f - (1.0f - bt) * (1.0f - bt)) * 740.0f;
+                                float bop = std::sin(bt * 3.14159f) * 0.92f;
+                                char bsBuf[96];
+                                std::snprintf(bsBuf, sizeof(bsBuf), "opacity: %.2f; transform: translateX(%.1fdp);", bop, bx);
+                                rml += "<div class=\"shd-sweep-beam gold\" style=\"";
+                                rml += bsBuf;
+                                rml += "\"></div>";
+                            }
+                            rml += "<div class=\"boss-seg-grid\">";
+                            for (int s = 0; s < 16; ++s) rml += "<div class=\"boss-seg-tick\"></div>";
+                            rml += "</div></div></div>";
+                        } else if (blk.styleArg == "hairline") {
+                            // 1:1 Division 2 Animated XP Hairline Bar
+                            // Format: "cur/max;delta;prestige;level;mult"
+                            if (rawV.empty()) continue;
+                            auto parts = splitStrLocal(rawV, ';');
+                            std::string fracStr = parts[0];
+                            std::string prestige = (parts.size() >= 3) ? parts[2] : "";
+                            std::string lvlStr = (parts.size() >= 4) ? parts[3] : "";
+                            std::string multStr = (parts.size() >= 5) ? parts[4] : "";
+
+                            rml += "<div class=\"xp-top-row\"><div class=\"xp-readout-group\">";
+                            if (!fracStr.empty()) {
+                                rml += "<span class=\"xp-frac\">" + EscapeRml(fracStr) + "</span>";
+                                if (blk.recentDelta > 0 && blk.deltaAlpha > 0.02f) {
+                                    char opBuf[24];
+                                    std::snprintf(opBuf, sizeof(opBuf), "%.2f", blk.deltaAlpha);
+                                    rml += "<span class=\"xp-gain-pop\" style=\"opacity: ";
+                                    rml += opBuf;
+                                    rml += ";\">[+" + std::to_string(blk.recentDelta) + "]</span>";
+                                }
+                            }
+                            rml += "</div><div class=\"xp-level-group\">";
+                            if (!prestige.empty()) rml += "<span class=\"xp-prestige\">" + EscapeRml(prestige) + "</span>";
+                            if (!lvlStr.empty()) {
+                                if (lvlStr.size() == 1 && std::isdigit(static_cast<unsigned char>(lvlStr[0]))) {
+                                    lvlStr = "0" + lvlStr;
+                                }
+                                rml += "<span class=\"xp-lvl-num\">" + EscapeRml(lvlStr) + "</span>";
+                            }
+                            rml += "</div></div>";
+
+                            const float barPx = (std::max)(120.0f, bw.widthDp - 4.0f);
+                            float fillPx = std::clamp(blk.smoothPct * 0.01f, 0.0f, 1.0f) * barPx;
+                            float prevPx = std::clamp(blk.previewPct * 0.01f, 0.0f, 1.0f) * barPx;
+                            char fillBuf[24], prevBuf[24], curBuf[24];
+                            std::snprintf(fillBuf, sizeof(fillBuf), "%.1fdp", fillPx);
+                            std::snprintf(prevBuf, sizeof(prevBuf), "%.1fdp", (std::max)(fillPx, prevPx));
+                            std::snprintf(curBuf, sizeof(curBuf), "%.1fdp", fillPx + 1.0f);
+
+                            rml += "<div class=\"xp-hairline-wrap\"><div class=\"xp-hairline-base\"></div>"
+                                   "<div class=\"xp-tick-left\"></div><div class=\"xp-tick-right\"></div>";
+                            if (prevPx > fillPx + 0.8f) {
+                                rml += "<div class=\"xp-fill-preview\" style=\"width: " + std::string(prevBuf) + ";\"></div>";
+                            }
+                            rml += "<div class=\"xp-fill-main\" style=\"width: " + std::string(fillBuf) + ";\"></div>"
+                                   "<div class=\"xp-cursor-head\" style=\"left: " + std::string(curBuf) + ";\"></div></div>";
+                            if (!multStr.empty()) {
+                                rml += "<div class=\"xp-mult-row\"><span class=\"xp-mult-chip\">" + EscapeRml(multStr) + "</span></div>";
+                            }
+                        } else {
+                            char pctBuf[24], trBuf[24];
+                            std::snprintf(pctBuf, sizeof(pctBuf), "%.1f%%", blk.smoothPct);
+                            std::snprintf(trBuf, sizeof(trBuf), "%.1f%%", blk.trailPct);
+                            std::string trkCls = (blk.styleArg == "thick" || blk.styleArg == "thin") ? (" " + blk.styleArg) : "";
+                            std::string dispV = rawV.empty() ? std::string(pctBuf) : rawV;
+                            rml += "<div class=\"wgt-bar-blk\"><div class=\"wgt-bar-top\"><span class=\"wgt-bar-lbl\">" +
+                                   EscapeRml(blk.label) + "</span><span class=\"wgt-bar-val\">" + EscapeRml(dispV) +
+                                   "</span></div><div class=\"wgt-bar-track" + trkCls + "\">"
+                                   "<div class=\"wgt-bar-trail\" style=\"width: " + std::string(trBuf) + ";\"></div>"
+                                   "<div class=\"wgt-bar-fill\" style=\"width: " + std::string(pctBuf) + "; background-color: " + col + ";\"></div>"
+                                   "</div></div>";
+                        }
+                    } else if (blk.type == WidgetBlockType::Meter) {
+                        // 1:1 Division 2 Compact Target / Unit HP Card (HitFeedback & multi-unit monitors)
+                        // Format: "flags;affix;name;hp/max;lastDmg;extra" (empty hides slot!)
+                        std::string rawV = lookupVal(blk.key, "");
+                        if (rawV.empty()) continue;
+                        auto parts = splitStrLocal(rawV, ';');
+                        int flags = (parts.size() >= 1) ? std::atoi(parts[0].c_str()) : 0;
+                        bool isDead = (flags & 1) != 0;
+                        bool isAlly = (flags & 2) != 0;
+                        bool isBreakable = (flags & 4) != 0;
+                        bool isInvincible = (flags & 8) != 0;
+                        if (isDead && !lookupOpt(blk.deadOptKey, true)) continue;
+                        bool showDmg = lookupOpt(blk.dmgOptKey, true);
+
+                        std::string affix = (parts.size() >= 2) ? parts[1] : "";
+                        std::string name = (parts.size() >= 3) ? parts[2] : "";
+                        std::string hpPair = (parts.size() >= 4) ? parts[3] : "";
+                        int lastDmg = (parts.size() >= 5) ? std::atoi(parts[4].c_str()) : 0;
+                        std::string extra = (parts.size() >= 6) ? parts[5] : "";
+
+                        size_t sl = hpPair.find('/');
+                        std::string dispHp = (sl != std::string::npos)
+                                                 ? (hpPair.substr(0, sl) + " / " + hpPair.substr(sl + 1))
+                                                 : hpPair;
+                        char pctBuf[24], trBuf[24];
+                        std::snprintf(pctBuf, sizeof(pctBuf), "%.1f%%", isDead ? 0.0f : (isInvincible ? 100.0f : blk.smoothPct));
+                        std::snprintf(trBuf, sizeof(trBuf), "%.1f%%", isDead ? 0.0f : (isInvincible ? 100.0f : (std::max)(blk.smoothPct, blk.trailPct)));
+
+                        std::string cardCls = "hit-card";
+                        if (isDead) cardCls += " dead";
+                        else if (isAlly) cardCls += " ally";
+                        else if (isBreakable) cardCls += " breakable";
+
+                        std::string nameCls = "hit-name";
+                        if (isDead) nameCls += " dead";
+                        else if (isAlly) nameCls += " ally";
+
+                        std::string fillCls = "hit-bar-fill";
+                        if (isInvincible) fillCls += " invincible";
+                        else if (isAlly) fillCls += " ally";
+                        else if (isBreakable) fillCls += " breakable";
+
+                        rml += "<div class=\"" + cardCls + "\"><div class=\"hit-head\"><div class=\"hit-title-group\">";
+                        if (isDead) {
+                            rml += "<span class=\"hit-dead-badge\">" + TrStr("hit.killed", "\xE5\xB7\xB2\xE5\x87\xBB\xE6\x9D\x80") + "</span>";
+                        } else {
+                            for (const auto& chip : ExtractAffixChips(affix)) {
+                                rml += "<span class=\"hit-affix\">" + EscapeRml(chip) + "</span>";
+                            }
+                        }
+                        rml += "<span class=\"" + nameCls + "\">" + EscapeRml(name) + "</span></div><div class=\"hit-right\">";
+                        if (isDead) {
+                            if (!extra.empty()) rml += "<span class=\"hit-dead-by\">" + EscapeRml(extra) + "</span>";
+                        } else {
+                            if (showDmg && lastDmg > 0) {
+                                rml += "<span class=\"hit-dmg-pop\">-" + std::to_string(lastDmg) + "</span>";
+                            }
+                            if (!isInvincible) rml += "<span class=\"hit-nums\">" + EscapeRml(dispHp) + "</span>";
+                            else rml += "<span class=\"hit-nums\">IMMUNE</span>";
+                        }
+                        rml += "</div></div>";
+                        if (!isDead) {
+                            rml += "<div class=\"hit-bar-outer\"><div class=\"hit-bar-trail\" style=\"width: " + std::string(trBuf) +
+                                   ";\"></div><div class=\"" + fillCls + "\" style=\"width: " + std::string(pctBuf) + ";\"></div></div>";
+                            if (!extra.empty()) rml += "<div class=\"hit-sub\">" + EscapeRml(extra) + "</div>";
+                        }
+                        rml += "</div>";
+                    } else if (blk.type == WidgetBlockType::WpnIcon) {
+                        // 1:1 Division 2 Weapon Silhouette + Name/Category + Optional Inline Stat Row
+                        // Format: "rawSprName;displayName;category;k1:v1,k2:v2,..."
+                        std::string rawV = lookupVal(blk.key, blk.label);
+                        if (rawV.empty()) continue;
+                        auto parts = splitStrLocal(rawV, ';');
+                        std::string rawName = (parts.size() >= 1) ? parts[0] : "";
+                        std::string dispName = (parts.size() >= 2 && !parts[1].empty()) ? parts[1] : rawName;
+                        std::string catStr = (parts.size() >= 3) ? parts[2] : "";
+                        std::string statsCsv = (parts.size() >= 4) ? parts[3] : "";
+
+                        const CachedWeaponIcon* icon = nullptr;
+                        std::string resolvedSpr;
+                        if (renderInterface_ && renderInterface_->IsReady() && !rawName.empty()) {
+                            resolvedSpr = WeaponSelector::Instance().ResolveSpritePathByName(rawName);
+                            icon = WeaponIconCache::Instance().GetOrLoad(renderInterface_->GetGl(), resolvedSpr);
+                        }
+                        rml += "<div class=\"gear-top\">";
+                        if (icon && icon->texId && !resolvedSpr.empty()) {
+                            float aspect = (icon->height > 0) ? (static_cast<float>(icon->width) / static_cast<float>(icon->height)) : 3.2f;
+                            float ih = 34.0f;
+                            float iw = ih * aspect;
+                            if (iw > 112.0f) { iw = 112.0f; ih = iw / (std::max)(aspect, 0.4f); }
+                            char imgSty[64];
+                            std::snprintf(imgSty, sizeof(imgSty), "width: %.1fdp; height: %.1fdp;", iw, ih);
+                            rml += "<div class=\"gear-icon-box\"><img class=\"gear-icon\" src=\"$wpn_icon:" +
+                                   EscapeRml(resolvedSpr) + "\" style=\"" + std::string(imgSty) + "\" /></div>";
+                        }
+                        rml += "<div class=\"gear-head-meta\"><div class=\"gear-name-row\"><span class=\"gear-name\">" +
+                               EscapeRml(dispName) + "</span>";
+                        if (!catStr.empty() && catStr != "None" && catStr != "Other") {
+                            rml += "<span class=\"gear-cat\" style=\"color: " + bw.accentHex + ";\">" + EscapeRml(catStr) + "</span>";
+                        }
+                        rml += "</div>";
+                        if (!statsCsv.empty()) {
+                            rml += "<div class=\"gear-stats-row\">";
+                            bool firstStat = true;
+                            for (const auto& st : splitStrLocal(statsCsv, ',')) {
+                                if (st.empty()) continue;
+                                size_t cp = st.find(':');
+                                std::string sk = (cp == std::string::npos) ? st : st.substr(0, cp);
+                                std::string sv = (cp == std::string::npos) ? "--" : st.substr(cp + 1);
+                                rml += "<div class=\"gear-stat\"><span class=\"gs-k\">" + EscapeRml(sk) + "</span>";
+                                if (firstStat) {
+                                    rml += "<span class=\"gs-v accent\" style=\"color: " + bw.accentHex + ";\">" + EscapeRml(sv) + "</span></div>";
+                                } else {
+                                    rml += "<span class=\"gs-v\">" + EscapeRml(sv) + "</span></div>";
+                                }
+                                firstStat = false;
+                            }
+                            rml += "</div>";
+                        }
+                        rml += "</div></div>";
+                    } else if (blk.type == WidgetBlockType::Grid) {
+                        std::string rawV = lookupVal(blk.key, blk.label);
+                        if (rawV.empty()) continue;
+                        rml += "<div class=\"gear-stats-row\">";
+                        bool firstStat = true;
+                        for (const auto& st : splitStrLocal(rawV, ';')) {
+                            if (st.empty()) continue;
+                            size_t cp = st.find(':');
+                            std::string sk = (cp == std::string::npos) ? st : st.substr(0, cp);
+                            std::string sv = (cp == std::string::npos) ? "--" : st.substr(cp + 1);
+                            rml += "<div class=\"gear-stat\"><span class=\"gs-k\">" + EscapeRml(sk) +
+                                   "</span><span class=\"" + std::string(firstStat ? "gs-v accent" : "gs-v") +
+                                   "\">" + EscapeRml(sv) + "</span></div>";
+                            firstStat = false;
+                        }
+                        rml += "</div>";
+                    } else if (blk.type == WidgetBlockType::Hero) {
+                        // 1:1 Division 2 Killstreak / Combo Hero Block
+                        // Format: "count;tier;tierName;rem/max;pts,mult"
+                        std::string rawV = lookupVal(blk.key, "");
+                        if (rawV.empty() || blk.heroLastCount <= 0) continue;
+                        if (!dragPreview && blk.timerRemain <= 0.0f && blk.timerMax > 0.05f) continue;
+                        auto parts = splitStrLocal(rawV, ';');
+                        int tier = (parts.size() >= 2) ? std::atoi(parts[1].c_str()) : 1;
+                        std::string tierName = (parts.size() >= 3) ? parts[2] : "";
+                        std::string subText = (parts.size() >= 5) ? parts[4] : "";
+                        std::string tierCls = "tier-" + std::to_string(std::clamp(tier, 1, 4));
+                        if (blk.heroFlash > 0.35f) tierCls += " flash";
+                        float sc = 1.0f + 0.28f * blk.heroPop;
+                        float invE = 1.0f - std::clamp(blk.heroEnter, 0.0f, 1.0f);
+                        float easeE = 1.0f - invE * invE * invE;
+                        char heroSty[80], scBuf[32];
+                        std::snprintf(heroSty, sizeof(heroSty), "opacity: %.2f; transform: translateX(%.1fdp);", easeE, (1.0f - easeE) * 24.0f);
+                        std::snprintf(scBuf, sizeof(scBuf), "scale(%.2f)", sc);
+
+                        rml += "<div class=\"streak-hero " + tierCls + "\" style=\"" + std::string(heroSty) + "\">"
+                               "<div class=\"streak-banner\"><div class=\"streak-left-col\">"
+                               "<span class=\"streak-kicker\">" + EscapeRml(blk.label.empty() ? "STREAK" : blk.label) + "</span>";
+                        if (!tierName.empty()) rml += "<span class=\"streak-tier-badge\">" + EscapeRml(tierName) + "</span>";
+                        rml += "</div><span class=\"streak-x-num\" style=\"transform: " + std::string(scBuf) +
+                               ";\">x" + std::to_string(blk.heroLastCount) + "</span></div>";
+                        if (!subText.empty()) {
+                            size_t comma = subText.find(',');
+                            rml += "<div class=\"streak-stats-line\">";
+                            if (comma != std::string::npos) {
+                                rml += "<span class=\"streak-pts\">" + EscapeRml(subText.substr(0, comma)) + "</span>"
+                                       "<span class=\"streak-mult\">" + EscapeRml(subText.substr(comma + 1)) + "</span>";
+                            } else {
+                                rml += "<span class=\"streak-pts\">" + EscapeRml(subText) + "</span>";
+                            }
+                            rml += "</div>";
+                        }
+                        if (blk.timerRemain > 0.0f && blk.timerMax > 0.05f) {
+                            float tPct = std::clamp(blk.timerRemain * 100.0f / blk.timerMax, 0.0f, 100.0f);
+                            char tbuf[24];
+                            std::snprintf(tbuf, sizeof(tbuf), "%.1f%%", tPct);
+                            rml += "<div class=\"streak-timer-track\"><div class=\"streak-timer-fill\" style=\"width: " +
+                                   std::string(tbuf) + ";\"></div></div>";
+                        }
+                        rml += "</div>";
+                    } else if (blk.type == WidgetBlockType::Feed) {
+                        if (blk.feedItems.empty()) continue;
+                        if (blk.styleArg == "action") {
+                            rml += "<div class=\"action-feed\">";
+                            for (const auto& fe : blk.feedItems) {
+                                char styBuf[80];
+                                std::snprintf(styBuf, sizeof(styBuf), "opacity: %.2f; transform: translateX(%.1fdp);", fe.alpha, fe.slideX);
+                                std::string cls = "action-line";
+                                if (fe.kind == "dodge") cls += " dodge";
+                                else if (fe.kind == "bonus") cls += " bonus";
+                                rml += "<div class=\"" + cls + "\" style=\"" + std::string(styBuf) + "\">" + EscapeRml(fe.left) + "</div>";
+                            }
+                            rml += "</div>";
+                        } else {
+                            rml += "<div class=\"kill-feed\">";
+                            for (size_t fi = 0; fi < blk.feedItems.size(); ++fi) {
+                                const auto& fe = blk.feedItems[fi];
+                                bool isLatest = (fi + 1 == blk.feedItems.size());
+                                char styBuf[80];
+                                std::snprintf(styBuf, sizeof(styBuf), "opacity: %.2f; transform: translateX(%.1fdp);", fe.alpha, fe.slideX);
+                                rml += isLatest ? "<div class=\"kill-row latest\" style=\"" : "<div class=\"kill-row\" style=\"";
+                                rml += std::string(styBuf) + "\"><div class=\"kill-diamond\"></div>";
+                                if (!fe.kind.empty() && fe.kind != "kill") {
+                                    rml += "<span class=\"kill-seq\">" + EscapeRml(fe.kind) + "</span>";
+                                }
+                                rml += "<span class=\"kill-mob\">" + EscapeRml(fe.left) + "</span>";
+                                if (!fe.tags.empty()) {
+                                    for (const auto& tg : splitStrLocal(fe.tags, ',')) {
+                                        if (tg.empty()) continue;
+                                        rml += IsHeadshotTag(tg) ? "<span class=\"kill-tag hs\">" : "<span class=\"kill-tag\">";
+                                        rml += EscapeRml(tg) + "</span>";
+                                    }
+                                }
+                                if (!fe.right.empty()) rml += "<span class=\"kill-pts\">" + EscapeRml(fe.right) + "</span>";
+                                rml += "</div>";
+                            }
+                            rml += "</div>";
+                        }
+                    } else if (blk.type == WidgetBlockType::Timer) {
+                        float pct = std::clamp(blk.timerRemain * 100.0f / (std::max)(0.1f, blk.timerMax), 0.0f, 100.0f);
+                        char pctBuf[24], secBuf[32];
+                        std::snprintf(pctBuf, sizeof(pctBuf), "%.1f%%", pct);
+                        if (blk.timerRemain <= 0.05f) {
+                            std::snprintf(secBuf, sizeof(secBuf), "%s", Tr("wgt.ready", "READY"));
+                        } else {
+                            std::snprintf(secBuf, sizeof(secBuf), "%.1fs", blk.timerRemain);
+                        }
+                        rml += "<div class=\"wgt-bar-blk\"><div class=\"wgt-bar-top\"><span class=\"wgt-bar-lbl\">" +
+                               EscapeRml(blk.label) + "</span><span class=\"wgt-bar-val\" style=\"color: " + col + ";\">" +
+                               EscapeRml(secBuf) + "</span></div><div class=\"wgt-bar-track\">"
+                               "<div class=\"wgt-bar-fill\" style=\"width: " + std::string(pctBuf) + "; background-color: " + col + ";\"></div>"
+                               "</div></div>";
+                    } else if (blk.type == WidgetBlockType::Pills) {
+                        std::string rawPills = lookupVal(blk.key, blk.label);
+                        if (rawPills.empty()) continue;
+                        const bool isChips = (blk.styleArg == "chips");
+                        rml += isChips ? "<div class=\"gear-att-row\">" : "<div class=\"wgt-pills\">";
+                        size_t pos = 0;
+                        int pillCnt = 0;
+                        while (pos <= rawPills.size() && pillCnt < 10) {
+                            size_t sc = rawPills.find(';', pos);
+                            std::string tok = (sc == std::string::npos) ? rawPills.substr(pos) : rawPills.substr(pos, sc - pos);
+                            if (!tok.empty()) {
+                                std::string label = tok;
+                                std::string pCls = "cyan";
+                                std::string chipBarHex = bw.accentHex;
+                                std::string customSty;
+                                size_t colPos = tok.rfind(':');
+                                if (colPos != std::string::npos && colPos > 0 && colPos + 1 < tok.size()) {
+                                    std::string cTag = tok.substr(colPos + 1);
+                                    if (cTag == "orange" || cTag == "cyan" || cTag == "green" ||
+                                        cTag == "red" || cTag == "gold" || cTag == "gray") {
+                                        label = tok.substr(0, colPos);
+                                        pCls = cTag;
+                                        if (cTag == "orange") chipBarHex = "#FF921A";
+                                        else if (cTag == "cyan") chipBarHex = "#42B2FF";
+                                        else if (cTag == "green") chipBarHex = "#44E07E";
+                                        else if (cTag == "red") chipBarHex = "#FF4C5C";
+                                        else if (cTag == "gold") chipBarHex = "#FFD028";
+                                        else if (cTag == "gray") chipBarHex = "#A0B2C6";
+                                    } else if (cTag.size() == 7 && cTag[0] == '#') {
+                                        label = tok.substr(0, colPos);
+                                        chipBarHex = cTag;
+                                        customSty = " style=\"border-color: " + cTag + "; color: " + cTag + ";\"";
+                                    }
+                                }
+                                if (isChips) {
+                                    rml += "<span class=\"gear-att-chip\" style=\"border-left-color: " + chipBarHex + ";\">" +
+                                           EscapeRml(label) + "</span>";
+                                } else {
+                                    rml += "<span class=\"wgt-pill " + pCls + "\"" + customSty + ">" + EscapeRml(label) + "</span>";
+                                }
+                                ++pillCnt;
+                            }
+                            if (sc == std::string::npos) break;
+                            pos = sc + 1;
+                        }
+                        rml += "</div>";
+                    } else if (blk.type == WidgetBlockType::Divider) {
+                        rml += "<div class=\"wgt-sep\"></div>";
+                    } else if (blk.type == WidgetBlockType::Row2) {
+                        std::string raw = lookupVal(blk.key, blk.label);
+                        if (raw.empty()) continue;
+                        rml += "<div class=\"wgt-row2\">";
+                        size_t pos = 0;
+                        int cells = 0;
+                        while (pos <= raw.size() && cells < 2) {
+                            size_t sc = raw.find(';', pos);
+                            std::string tok = (sc == std::string::npos) ? raw.substr(pos) : raw.substr(pos, sc - pos);
+                            if (!tok.empty()) {
+                                size_t colPos = tok.find(':');
+                                std::string kTxt = (colPos == std::string::npos) ? tok : tok.substr(0, colPos);
+                                std::string vTxt = (colPos == std::string::npos) ? "--" : tok.substr(colPos + 1);
+                                rml += "<div class=\"wgt-row2-cell\"><div class=\"wgt-row2-k\">" + EscapeRml(kTxt) +
+                                       "</div><div class=\"wgt-row2-v\" style=\"color: " + col + ";\">" + EscapeRml(vTxt) + "</div></div>";
+                                ++cells;
+                            }
+                            if (sc == std::string::npos) break;
+                            pos = sc + 1;
+                        }
+                        rml += "</div>";
+                    } else if (blk.type == WidgetBlockType::List) {
+                        std::string raw = lookupVal(blk.key, blk.label);
+                        if (raw.empty()) continue;
+                        if (blk.styleArg == "chips") {
+                            // 1:1 Division 2 Horizontal Rank Chip Strip (e.g. Boss Top3 DPS)
+                            rml += "<div class=\"boss-rank-strip\">";
+                            size_t pos = 0;
+                            int idx = 0;
+                            while (pos <= raw.size() && idx < 6) {
+                                size_t sc = raw.find(';', pos);
+                                std::string tok = (sc == std::string::npos) ? raw.substr(pos) : raw.substr(pos, sc - pos);
+                                if (!tok.empty()) {
+                                    size_t colPos = tok.rfind(':');
+                                    std::string lTxt = (colPos == std::string::npos) ? tok : tok.substr(0, colPos);
+                                    std::string rTxt = (colPos == std::string::npos) ? "" : tok.substr(colPos + 1);
+                                    rml += "<div class=\"rank-chip\"><span class=\"rank-idx\">#" + std::to_string(idx + 1) + "</span>"
+                                           "<span class=\"rank-name\">" + EscapeRml(lTxt) + "</span>";
+                                    if (!rTxt.empty()) rml += "<span class=\"rank-dmg\">" + EscapeRml(rTxt) + "</span>";
+                                    rml += "</div>";
+                                    ++idx;
+                                }
+                                if (sc == std::string::npos) break;
+                                pos = sc + 1;
+                            }
+                            rml += "</div>";
+                        } else {
+                            rml += "<div class=\"wgt-list\">";
+                            size_t pos = 0;
+                            int rows = 0;
+                            while (pos <= raw.size() && rows < 6) {
+                                size_t sc = raw.find(';', pos);
+                                std::string tok = (sc == std::string::npos) ? raw.substr(pos) : raw.substr(pos, sc - pos);
+                                if (!tok.empty()) {
+                                    size_t colPos = tok.rfind(':');
+                                    std::string lTxt = (colPos == std::string::npos) ? tok : tok.substr(0, colPos);
+                                    std::string rTxt = (colPos == std::string::npos) ? "" : tok.substr(colPos + 1);
+                                    rml += "<div class=\"wgt-list-row\"><span class=\"wgt-list-l\">" + EscapeRml(lTxt) + "</span>";
+                                    if (!rTxt.empty()) {
+                                        rml += "<span class=\"wgt-list-r\" style=\"color: " + col + ";\">" + EscapeRml(rTxt) + "</span>";
+                                    }
+                                    rml += "</div>";
+                                    ++rows;
+                                }
+                                if (sc == std::string::npos) break;
+                                pos = sc + 1;
+                            }
+                            rml += "</div>";
+                        }
+                    } else if (blk.type == WidgetBlockType::TagRow) {
+                        std::string raw = lookupVal(blk.key, blk.label);
+                        if (raw.empty()) continue;
+                        bool showDesc = lookupOpt(blk.descOptKey, true);
+                        // Format: "tagName:color:description" (color in orange/cyan/green/red/gold/gray or #RRGGBB)
+                        std::string tagTxt = raw;
+                        std::string pCls = "cyan";
+                        std::string customSty;
+                        std::string descTxt;
+                        size_t c1 = raw.find(':');
+                        if (c1 != std::string::npos) {
+                            tagTxt = raw.substr(0, c1);
+                            size_t c2 = raw.find(':', c1 + 1);
+                            std::string cTag = (c2 == std::string::npos) ? raw.substr(c1 + 1) : raw.substr(c1 + 1, c2 - c1 - 1);
+                            if (c2 != std::string::npos) descTxt = raw.substr(c2 + 1);
+                            if (cTag == "orange" || cTag == "cyan" || cTag == "green" ||
+                                cTag == "red" || cTag == "gold" || cTag == "gray") {
+                                pCls = cTag;
+                            } else if (cTag.size() == 7 && cTag[0] == '#') {
+                                customSty = " style=\"border-color: " + cTag + "; color: " + cTag + ";\"";
+                            }
+                        }
+                        if (showDesc && !descTxt.empty()) {
+                            rml += "<div class=\"wgt-tagrow\"><span class=\"wgt-pill " + pCls + " tagrow-pill\"" + customSty + ">" +
+                                   EscapeRml(tagTxt) + "</span><span class=\"wgt-tagrow-desc\">" + EscapeRml(descTxt) + "</span></div>";
+                        } else {
+                            rml += "<span class=\"wgt-pill " + pCls + "\"" + customSty + ">" + EscapeRml(tagTxt) + "</span>";
+                        }
+                    }
+                }
+
+                rml += "</div></div></div>";
+            }
+        }
+        if (rml != lastWidgetsRml_) {
+            wgtEl->SetInnerRML(rml);
+            lastWidgetsRml_ = std::move(rml);
+        }
+    }
+    if (bridgeWpnWidgetActive) {
+        lastNpWpnSwitchStamp_ = hs.lastWeaponSwitchAt;
+    }
+
     // 4. Mid-Right Division 2 Gear Card (Bridge Weapon Spec or Native Silhouette Card)
     if (Rml::Element* wpnEl = overlayDoc_->GetElementById("weapon-telemetry-slot")) {
         char wrBuf[24], wyBuf[24];
@@ -2384,7 +3484,6 @@ void UiHost::UpdateOverlayDom() {
         std::string rml;
         if (IsBridgeEnabled()) {
             const auto* wpnHud = br.GetWeaponTelemetryPanel();
-            const auto& spec = br.GetWeaponSpec();
 
             const float chatTuck = 0.0f;
             if (wpnHud && !wpnHud->lines.empty() && (wpnHud->slotId == "WeaponHud" || wpnHud->slotId == "NpwWeaponHud")) {
@@ -2400,81 +3499,6 @@ void UiHost::UpdateOverlayDom() {
                 for (size_t i = 0; i < maxL; ++i) {
                     rml += (i == 0) ? "<div class=\"tel-line title\">" : "<div class=\"tel-line\">";
                     rml += EscapeRml(wpnHud->lines[i]) + "</div>";
-                }
-                rml += "</div></div>";
-            } else if (spec.active && spec.alpha > 0.01f) {
-                // Resolve engine CustWeapon custom sprite directory by weapon name (works for ANY server!)
-                const CachedWeaponIcon* icon = nullptr;
-                if (renderInterface_ && renderInterface_->IsReady() && !spec.rawName.empty()) {
-                    const std::string resolvedSpr = WeaponSelector::Instance().ResolveSpritePathByName(spec.rawName);
-                    icon = WeaponIconCache::Instance().GetOrLoad(renderInterface_->GetGl(), resolvedSpr);
-                    renderInterface_->SetActiveWeaponIcon(icon ? icon->texId : 0);
-                }
-
-                std::string tierCls = "rarity-std"; // green (1-2 mods)
-                if (spec.attCount >= 5) tierCls = "rarity-highend"; // SHD gold/orange
-                else if (spec.attCount >= 3) tierCls = "rarity-spec"; // superior blue
-
-                float op = spec.alpha * (1.0f - 0.72f * chatTuck);
-                float dx = spec.slideX - 22.0f * chatTuck;
-                char styBuf[80];
-                std::snprintf(styBuf, sizeof(styBuf), "opacity: %.2f; transform: translateX(%.1fdp);", op, dx);
-                rml += "<div class=\"gear-card glass-tile " + tierCls + "\" style=\"";
-                rml += styBuf;
-                rml += "\"><img class=\"frosted-bg\" src=\"$backdrop_blur\" /><div class=\"gear-stripe\"></div>";
-                rml += "<div class=\"gear-body\">";
-
-                // Top header: Weapon silhouette + Name / Category + attachment slot pips
-                rml += "<div class=\"gear-top\">";
-                if (icon && icon->texId) {
-                    // Maintain natural sprite aspect ratio inside 106x36dp box
-                    float aspect = (icon->height > 0) ? (static_cast<float>(icon->width) / static_cast<float>(icon->height)) : 3.2f;
-                    float ih = 34.0f;
-                    float iw = ih * aspect;
-                    if (iw > 112.0f) {
-                        iw = 112.0f;
-                        ih = iw / (std::max)(aspect, 0.4f);
-                    }
-                    char imgSty[64];
-                    std::snprintf(imgSty, sizeof(imgSty), "width: %.1fdp; height: %.1fdp;", iw, ih);
-                    rml += "<div class=\"gear-icon-box\"><img class=\"gear-icon\" src=\"$weapon_icon\" style=\"";
-                    rml += imgSty;
-                    rml += "\" /></div>";
-                }
-                rml += "<div class=\"gear-head-meta\">";
-                rml += "<div class=\"gear-name-row\"><span class=\"gear-name\">" + EscapeRml(spec.displayName) + "</span>";
-                if (!spec.category.empty() && spec.category != "None" && spec.category != "Other") {
-                    rml += "<span class=\"gear-cat\">" + EscapeRml(spec.category) + "</span>";
-                }
-                rml += "</div>";
-
-                // Primary 5-column Division 2 stat row (localized labels)
-                rml += "<div class=\"gear-stats-row\">";
-                rml += "<div class=\"gear-stat\"><span class=\"gs-k\">" + TrStr("gear.dmg", "\xE4\xBC\xA4\xE5\xAE\xB3") + "</span><span class=\"gs-v accent\">" + EscapeRml(spec.dmg) + "</span></div>";
-                rml += "<div class=\"gear-stat\"><span class=\"gs-k\">" + TrStr("gear.rpm", "\xE5\xB0\x84\xE9\x80\x9F") + "</span><span class=\"gs-v\">" + std::to_string(spec.rpm) + "</span></div>";
-                if (spec.clip > 0) {
-                    rml += "<div class=\"gear-stat\"><span class=\"gs-k\">" + TrStr("gear.clip", "\xE5\xBC\xB9\xE5\xA4\xB9") + "</span><span class=\"gs-v\">" + std::to_string(spec.clip) + "</span></div>";
-                }
-                rml += "<div class=\"gear-stat\"><span class=\"gs-k\">" + TrStr("gear.reload", "\xE6\x8D\xA2\xE5\xBC\xB9") + "</span><span class=\"gs-v\">" + EscapeRml(spec.reloadSec) + "s</span></div>";
-                rml += "<div class=\"gear-stat\"><span class=\"gs-k\">" + TrStr("gear.range", "\xE5\xB0\x84\xE7\xA8\x8B") + "</span><span class=\"gs-v\">" + std::to_string(spec.range) + "</span></div>";
-                rml += "</div></div></div>";
-
-                // Secondary handling strip (Recoil V/H, Spread, Deploy)
-                rml += "<div class=\"gear-sub-row\">";
-                rml += "<span class=\"gear-sub-item\">" + TrStr("gear.recoil", "\xE5\x90\x8E\xE5\x9D\x90") + " " + EscapeRml(spec.recoilPair) + "</span>";
-                rml += "<span class=\"gear-sub-sep\">|</span>";
-                rml += "<span class=\"gear-sub-item\">" + TrStr("gear.spread", "\xE6\x89\xA9\xE6\x95\xA3") + " " + EscapeRml(spec.spreadPair) + "</span>";
-                rml += "<span class=\"gear-sub-sep\">|</span>";
-                rml += "<span class=\"gear-sub-item\">" + TrStr("gear.deploy", "\xE5\x87\xBA\xE6\x9E\xAA") + " " + EscapeRml(spec.deploySec) + "s</span>";
-                rml += "</div>";
-
-                // Installed attachment chips (bottom pips + names)
-                if (!spec.attachments.empty()) {
-                    rml += "<div class=\"gear-att-row\">";
-                    for (const auto& att : spec.attachments) {
-                        rml += "<span class=\"gear-att-chip\">" + EscapeRml(att) + "</span>";
-                    }
-                    rml += "</div>";
                 }
                 rml += "</div></div>";
             } else if (wpnHud && !wpnHud->lines.empty()) {
@@ -2509,13 +3533,23 @@ void UiHost::UpdateOverlayDom() {
                 const double animAge = (std::max)(0.0, age - graceAge);
                 float alpha = 1.0f;
                 float slideX = 0.0f;
+                float iconSlideX = 0.0f;
+                float iconAlpha = 1.0f;
                 if (!dragPrev) {
-                    float inT = std::clamp(static_cast<float>(animAge / 0.16), 0.0f, 1.0f);
+                    float inT = std::clamp(static_cast<float>(animAge / 0.14), 0.0f, 1.0f);
                     float inv = 1.0f - inT;
-                    slideX = inv * inv * inv * 22.0f;
+                    slideX = inv * inv * inv * 24.0f;
                     float rem = static_cast<float>(kNativeCardHold - age);
-                    float outT = (rem < 0.45f) ? std::clamp(rem / 0.45f, 0.0f, 1.0f) : 1.0f;
+                    float outT = (rem < 0.42f) ? std::clamp(rem / 0.42f, 0.0f, 1.0f) : 1.0f;
+                    float outInv = 1.0f - outT;
+                    slideX += outInv * outInv * 12.0f; // Symmetric graceful retreat on fade-out
                     alpha = inT * outT;
+
+                    // Staggered holographic weapon silhouette settle (0.05s delayed after card frame)
+                    float icoT = std::clamp(static_cast<float>((animAge - 0.05) / 0.16), 0.0f, 1.0f);
+                    float icoInv = 1.0f - icoT;
+                    iconSlideX = icoInv * icoInv * icoInv * 14.0f;
+                    iconAlpha = icoT;
                 }
                 std::string sprKey = hs.rawWeaponSpriteName;
                 std::string dispName = hs.weaponName;
@@ -2535,7 +3569,19 @@ void UiHost::UpdateOverlayDom() {
                 std::snprintf(styBuf, sizeof(styBuf), "opacity: %.2f; transform: translateX(%.1fdp);", alpha, slideX);
                 rml += "<div class=\"native-wpn-card glass-tile\" style=\"";
                 rml += styBuf;
-                rml += "\"><img class=\"frosted-bg\" src=\"$backdrop_blur\" /><div class=\"nwc-body\">";
+                rml += "\"><img class=\"frosted-bg\" src=\"$backdrop_blur\" />";
+                if (!dragPrev && animAge >= 0.0 && animAge < 0.32) {
+                    const float st = static_cast<float>(animAge / 0.32);
+                    const float se = 1.0f - (1.0f - st) * (1.0f - st);
+                    const float leftPct = -30.0f + se * 145.0f;
+                    const float bOp = (st < 0.25f) ? (st / 0.25f) : (1.0f - (st - 0.25f) / 0.75f);
+                    char swSty[64];
+                    std::snprintf(swSty, sizeof(swSty), "left: %.1f%%; opacity: %.2f;", leftPct, std::clamp(bOp * 0.88f, 0.0f, 1.0f));
+                    rml += "<div class=\"shd-sweep-beam\" style=\"";
+                    rml += swSty;
+                    rml += "\"></div>";
+                }
+                rml += "<div class=\"nwc-body\">";
                 rml += "<div class=\"nwc-meta\"><div class=\"nwc-kicker\">SHD // EQUIPPED WEAPON</div>";
                 rml += "<div class=\"nwc-name\">" + EscapeRml(dispName) + "</div>";
                 std::string sub = "SLOT " + std::to_string((std::max)(0, hs.weaponSlot));
@@ -2557,8 +3603,13 @@ void UiHost::UpdateOverlayDom() {
                         iw = 102.0f;
                         ih = iw / (std::max)(aspect, 0.4f);
                     }
-                    char imgSty[64];
-                    std::snprintf(imgSty, sizeof(imgSty), "width: %.1fdp; height: %.1fdp;", iw, ih);
+                    char imgSty[96];
+                    if (iconSlideX > 0.1f || iconAlpha < 0.99f) {
+                        std::snprintf(imgSty, sizeof(imgSty), "width: %.1fdp; height: %.1fdp; opacity: %.2f; transform: translateX(%.1fdp);",
+                                      iw, ih, iconAlpha, iconSlideX);
+                    } else {
+                        std::snprintf(imgSty, sizeof(imgSty), "width: %.1fdp; height: %.1fdp;", iw, ih);
+                    }
                     rml += "<div class=\"nwc-icon-box\"><img class=\"nwc-icon\" src=\"$wpn_icon:" +
                            EscapeRml(sprKey) + "\" style=\"";
                     rml += imgSty;
@@ -2573,399 +3624,8 @@ void UiHost::UpdateOverlayDom() {
         }
     }
 
-    // 5. Top-Center Division 2 Frameless Golden Named-Boss Bar + Top3 DPS (Ref 3)
-    bool bossActive = false;
-    if (Rml::Element* bossEl = overlayDoc_->GetElementById("boss-slot")) {
-        float bossY = GetBossYPercent();
-        if (topBannerActive && bossY < 12.0f) {
-            bossY += 11.2f;
-        }
-        char bxBuf[24], byBuf[24];
-        std::snprintf(bxBuf, sizeof(bxBuf), "%.2f%%", GetBossXPercent());
-        std::snprintf(byBuf, sizeof(byBuf), "%.2f%%", bossY);
-        SetPropCached(bossEl, "boss.l", "left", bxBuf);
-        SetPropCached(bossEl, "boss.t", "top", byBuf);
-        SetPropCached(bossEl, "boss.s", "transform", bossScaleStr);
-        std::string rml;
-        if (IsBridgeEnabled()) {
-            const auto& bossState = br.GetBossState();
-            if (bossState.active && bossState.alpha > 0.01f && (!bossState.bosses.empty() || !bossState.rankings.empty())) {
-                bossActive = true;
-                char bSty[80];
-                std::snprintf(bSty, sizeof(bSty), "opacity: %.2f; transform: translateY(%.1fdp);", bossState.alpha, bossState.slideY);
-                rml += "<div class=\"boss-wrap\" style=\"";
-                rml += bSty;
-                rml += "\">";
-                for (const auto& b : bossState.bosses) {
-                    char pctBuf[24];
-                    char trailBuf[24];
-                    std::snprintf(pctBuf, sizeof(pctBuf), "%.1f%%", b.pct);
-                    std::snprintf(trailBuf, sizeof(trailBuf), "%.1f%%", (std::max)(b.pct, b.trailPct));
-                    bool crit = (b.pct <= 25.0f);
-
-                    rml += "<div class=\"boss-entry\">";
-                    rml += "<div class=\"boss-head\"><div class=\"boss-title-group\">";
-                    rml += "<div class=\"boss-emblem\"></div>";
-                    for (const auto& chip : ExtractAffixChips(b.affix)) {
-                        rml += "<span class=\"boss-affix-chip\">" + EscapeRml(chip) + "</span>";
-                    }
-                    rml += "<span class=\"boss-name\">" + EscapeRml(b.name) + "</span>";
-                    rml += "</div>";
-                    rml += "<span class=\"boss-nums\">" + std::to_string(b.hp) + " / " + std::to_string(b.maxHp) + "</span>";
-                    rml += "</div>";
-
-                    rml += "<div class=\"boss-bar-outer\">";
-                    rml += "<div class=\"boss-bar-trail\" style=\"width: ";
-                    rml += trailBuf;
-                    rml += ";\"></div>";
-                    rml += crit ? "<div class=\"boss-bar-fill critical\" style=\"width: "
-                                : "<div class=\"boss-bar-fill\" style=\"width: ";
-                    rml += pctBuf;
-                    rml += ";\"></div>";
-                    double bossAge = hs.elapsedTime - bossState.bornAt;
-                    if (bossAge >= 0.04 && bossAge <= 0.46) {
-                        float bt = static_cast<float>((bossAge - 0.04) / 0.42);
-                        float bx = -90.0f + (1.0f - (1.0f - bt) * (1.0f - bt)) * 740.0f;
-                        float bop = std::sin(bt * 3.14159f) * 0.92f;
-                        char bsBuf[96];
-                        std::snprintf(bsBuf, sizeof(bsBuf), "opacity: %.2f; transform: translateX(%.1fdp);", bop, bx);
-                        rml += "<div class=\"shd-sweep-beam gold\" style=\"";
-                        rml += bsBuf;
-                        rml += "\"></div>";
-                    }
-                    rml += "<div class=\"boss-seg-grid\">";
-                    for (int s = 0; s < 16; ++s) {
-                        rml += "<div class=\"boss-seg-tick\"></div>";
-                    }
-                    rml += "</div></div></div>";
-                }
-                if (!bossState.rankings.empty()) {
-                    rml += "<div class=\"boss-rank-strip\">";
-                    for (const auto& rk : bossState.rankings) {
-                        rml += "<div class=\"rank-chip\"><span class=\"rank-idx\">#" + std::to_string(rk.rank) + "</span>";
-                        rml += "<span class=\"rank-name\">" + EscapeRml(rk.name) + "</span>";
-                        rml += "<span class=\"rank-dmg\">" + EscapeRml(rk.damage) + "</span></div>";
-                    }
-                    rml += "</div>";
-                }
-                rml += "</div>";
-            }
-        }
-        if (rml != lastBossRml_) {
-            bossEl->SetInnerRML(rml);
-            lastBossRml_ = std::move(rml);
-        }
-    }
-
-    // 6. Non-Obstructing Unified Division 2 HitFeedback Target Card (4 position modes via sdiv_hit_pos)
-    if (Rml::Element* hitEl = overlayDoc_->GetElementById("hit-slot")) {
-        const int hitPosMode = GetHitFeedbackPosMode();
-        const int hitShift = (hitPosMode == 0) ? ((topBannerActive ? 1 : 0) + (bossActive ? 1 : 0)) : 0;
-        if (hitPosMode != lastHitPosMode_ || hitShift != lastHitShift_) {
-            hitEl->SetClass("pos-top", hitPosMode == 0);
-            hitEl->SetClass("pos-bottom", hitPosMode == 1);
-            hitEl->SetClass("pos-crosshair", hitPosMode == 2);
-            hitEl->SetClass("pos-custom", hitPosMode == 3);
-            hitEl->SetClass("shift-1", hitShift == 1);
-            hitEl->SetClass("shift-2", hitShift == 2);
-            lastHitPosMode_ = hitPosMode;
-            lastHitShift_ = hitShift;
-        }
-        if (hitPosMode == 3) {
-            char hxBuf[24], hyBuf[24];
-            std::snprintf(hxBuf, sizeof(hxBuf), "%.2f%%", GetHitXPercent());
-            std::snprintf(hyBuf, sizeof(hyBuf), "%.2f%%", GetHitYPercent());
-            SetPropCached(hitEl, "hit.l", "left", hxBuf);
-            SetPropCached(hitEl, "hit.t", "top", hyBuf);
-            SetPropCached(hitEl, "hit.b", "bottom", "auto");
-        } else {
-            RemovePropCached(hitEl, "hit.l", "left");
-            RemovePropCached(hitEl, "hit.t", "top");
-            RemovePropCached(hitEl, "hit.b", "bottom");
-        }
-        SetPropCached(hitEl, "hit.s", "transform", hitScaleStr);
-
-        std::string rml;
-        if (IsBridgeEnabled() && IsHitBarEnabled()) {
-            const auto& hitState = br.GetHitState();
-            if (hitState.active && hitState.alpha > 0.01f && !hitState.targets.empty()) {
-                const bool showDead = IsHitBarShowDeadEnabled();
-                const bool showDmg = IsHitBarShowDmgEnabled();
-                std::vector<const HitTargetEntry*> visTargets;
-                visTargets.reserve(hitState.targets.size());
-                for (const auto& t : hitState.targets) {
-                    if (t.isDead && !showDead) continue;
-                    visTargets.push_back(&t);
-                }
-                if (!visTargets.empty()) {
-                    char hSty[80];
-                    std::snprintf(hSty, sizeof(hSty), "opacity: %.2f; transform: translateY(%.1fdp);", hitState.alpha, hitState.slideY);
-                    rml += "<div class=\"hit-wrap\" style=\"";
-                    rml += hSty;
-                    rml += "\">";
-                    for (size_t ti = 0; ti < visTargets.size(); ++ti) {
-                        const auto& t = *visTargets[ti];
-                        char pctBuf[24];
-                        char trailBuf[24];
-                        std::snprintf(pctBuf, sizeof(pctBuf), "%.1f%%", t.isDead ? 0.0f : (t.isInvincible ? 100.0f : t.pct));
-                        std::snprintf(trailBuf, sizeof(trailBuf), "%.1f%%", t.isDead ? 0.0f : (t.isInvincible ? 100.0f : (std::max)(t.pct, t.trailPct)));
-
-                        std::string cardCls = "hit-card";
-                        if (t.isDead) cardCls += " dead";
-                        else if (t.isAlly) cardCls += " ally";
-                        else if (t.isBreakable) cardCls += " breakable";
-
-                        std::string nameCls = "hit-name";
-                        if (t.isDead) nameCls += " dead";
-                        else if (t.isAlly) nameCls += " ally";
-
-                        std::string fillCls = "hit-bar-fill";
-                        if (t.isInvincible) fillCls += " invincible";
-                        else if (t.isAlly) fillCls += " ally";
-                        else if (t.isBreakable) fillCls += " breakable";
-
-                        rml += "<div class=\"" + cardCls + "\"><div class=\"hit-head\"><div class=\"hit-title-group\">";
-                        if (t.isDead) {
-                            rml += "<span class=\"hit-dead-badge\">" + TrStr("hit.killed", "\xE5\xB7\xB2\xE5\x87\xBB\xE6\x9D\x80") + "</span>";
-                        } else {
-                            for (const auto& chip : ExtractAffixChips(t.affix)) {
-                                rml += "<span class=\"hit-affix\">" + EscapeRml(chip) + "</span>";
-                            }
-                        }
-                        rml += "<span class=\"" + nameCls + "\">" + EscapeRml(t.name) + "</span></div>";
-
-                        rml += "<div class=\"hit-right\">";
-                        if (t.isDead) {
-                            if (!t.extra.empty()) {
-                                rml += "<span class=\"hit-dead-by\">" + EscapeRml(t.extra) + "</span>";
-                            }
-                        } else {
-                            if (showDmg && t.lastDmg > 0) {
-                                rml += "<span class=\"hit-dmg-pop\">-" + std::to_string(t.lastDmg) + "</span>";
-                            }
-                            if (!t.isInvincible) {
-                                rml += "<span class=\"hit-nums\">" + std::to_string(t.hp) + " / " + std::to_string(t.maxHp) + "</span>";
-                            } else {
-                                rml += "<span class=\"hit-nums\">IMMUNE</span>";
-                            }
-                        }
-                        rml += "</div></div>";
-
-                        if (!t.isDead) {
-                            rml += "<div class=\"hit-bar-outer\"><div class=\"hit-bar-trail\" style=\"width: ";
-                            rml += trailBuf;
-                            rml += ";\"></div><div class=\"" + fillCls + "\" style=\"width: ";
-                            rml += pctBuf;
-                            rml += ";\"></div></div>";
-                            if (!t.extra.empty()) {
-                                rml += "<div class=\"hit-sub\">" + EscapeRml(t.extra) + "</div>";
-                            }
-                        }
-                        rml += "</div>";
-                    }
-                    rml += "</div>";
-                }
-            }
-        }
-        if (rml != lastHitRml_) {
-            hitEl->SetInnerRML(rml);
-            lastHitRml_ = std::move(rml);
-        }
-    }
-
-    // 8. Top-Right Division 2 Animated XP Hairline Bar + Killstreak Hero + Combat/Support Feed (Ref 1 & Ref 2)
-    if (Rml::Element* xpEl = overlayDoc_->GetElementById("xp-slot")) {
-        char xrBuf[24], xtBuf[24];
-        std::snprintf(xrBuf, sizeof(xrBuf), "%.2f%%", (std::max)(0.0f, 100.0f - GetXpXPercent()));
-        std::snprintf(xtBuf, sizeof(xtBuf), "%.2f%%", GetXpYPercent());
-        SetPropCached(xpEl, "xp.r", "right", xrBuf);
-        SetPropCached(xpEl, "xp.t", "top", xtBuf);
-        SetPropCached(xpEl, "xp.s", "transform", xpScaleStr);
-        std::string rml;
-        if (IsBridgeEnabled()) {
-            const bool hasContent = xp.hasLevel || xp.streakActive || xp.summary.active ||
-                                    !xp.killRows.empty() || !xp.actionRows.empty();
-            if (xp.active && hasContent) {
-                rml += "<div class=\"xp-panel\">";
-
-                if (xp.hasLevel) {
-                    rml += "<div class=\"xp-top-row\">";
-                    rml += "<div class=\"xp-readout-group\">";
-                    if (xp.hasXp) {
-                        rml += "<span class=\"xp-frac\">" + std::to_string(xp.xp) + "/" + std::to_string(xp.xpNeed) + "</span>";
-                        if (xp.recentGainXp > 0 && xp.gainAlpha > 0.02f) {
-                            char opBuf[24];
-                            std::snprintf(opBuf, sizeof(opBuf), "%.2f", xp.gainAlpha);
-                            rml += "<span class=\"xp-gain-pop\" style=\"opacity: ";
-                            rml += opBuf;
-                            rml += ";\">[+" + std::to_string(xp.recentGainXp) + "]</span>";
-                        }
-                    }
-                    rml += "</div>";
-
-                    rml += "<div class=\"xp-level-group\">";
-                    if (!xp.prestige.empty()) {
-                        rml += "<span class=\"xp-prestige\">" + EscapeRml(xp.prestige) + "</span>";
-                    }
-                    char lvlBuf[16];
-                    if (xp.level < 10) std::snprintf(lvlBuf, sizeof(lvlBuf), "%02d", xp.level);
-                    else std::snprintf(lvlBuf, sizeof(lvlBuf), "%d", xp.level);
-                    rml += "<span class=\"xp-lvl-num\">" + std::string(lvlBuf) + "</span>";
-                    rml += "</div></div>";
-
-                    if (xp.hasXp) {
-                        constexpr float kBarPx = 426.0f;
-                        float fillPx = std::clamp(xp.displayXpPct * 0.01f, 0.0f, 1.0f) * kBarPx;
-                        float prevPx = std::clamp(xp.gainPreviewPct * 0.01f, 0.0f, 1.0f) * kBarPx;
-                        char fillBuf[24], prevBuf[24], curBuf[24];
-                        std::snprintf(fillBuf, sizeof(fillBuf), "%.1fdp", fillPx);
-                        std::snprintf(prevBuf, sizeof(prevBuf), "%.1fdp", (std::max)(fillPx, prevPx));
-                        std::snprintf(curBuf, sizeof(curBuf), "%.1fdp", fillPx + 1.0f);
-
-                        rml += "<div class=\"xp-hairline-wrap\">";
-                        rml += "<div class=\"xp-hairline-base\"></div>";
-                        rml += "<div class=\"xp-tick-left\"></div>";
-                        rml += "<div class=\"xp-tick-right\"></div>";
-                        if (prevPx > fillPx + 0.8f) {
-                            rml += "<div class=\"xp-fill-preview\" style=\"width: ";
-                            rml += prevBuf;
-                            rml += ";\"></div>";
-                        }
-                        rml += "<div class=\"xp-fill-main\" style=\"width: ";
-                        rml += fillBuf;
-                        rml += ";\"></div>";
-                        rml += "<div class=\"xp-cursor-head\" style=\"left: ";
-                        rml += curBuf;
-                        rml += ";\"></div></div>";
-                    }
-
-                    if (!xp.multBadge.empty()) {
-                        rml += "<div class=\"xp-mult-row\"><span class=\"xp-mult-chip\">" + EscapeRml(xp.multBadge) + "</span></div>";
-                    }
-                }
-
-                // Killstreak Hero Block
-                if (xp.streakActive) {
-                    int tier = xp.streakTier;
-                    if (xp.isMilestoneFlash) tier = 4;
-                    std::string tierCls = "tier-" + std::to_string(std::clamp(tier, 1, 4));
-                    if (xp.killFlash > 0.35f) tierCls += " flash";
-                    float scale = 1.0f + 0.28f * xp.streakPop;
-                    char scaleBuf[32];
-                    std::snprintf(scaleBuf, sizeof(scaleBuf), "scale(%.2f)", scale);
-
-                    float invE = 1.0f - std::clamp(xp.streakEnter, 0.0f, 1.0f);
-                    float easeE = 1.0f - invE * invE * invE;
-                    char heroSty[80];
-                    std::snprintf(heroSty, sizeof(heroSty), "opacity: %.2f; transform: translateX(%.1fdp);", easeE, (1.0f - easeE) * 24.0f);
-
-                    rml += "<div class=\"streak-hero " + tierCls + "\" style=\"";
-                    rml += heroSty;
-                    rml += "\">";
-                    rml += "<div class=\"streak-banner\"><div class=\"streak-left-col\">";
-                    rml += "<span class=\"streak-kicker\">ELIMINATION STREAK</span>";
-                    if (!xp.streakTierName.empty()) {
-                        rml += "<span class=\"streak-tier-badge\">" + EscapeRml(xp.streakTierName) + "</span>";
-                    }
-                    rml += "</div><span class=\"streak-x-num\" style=\"transform: ";
-                    rml += scaleBuf;
-                    rml += ";\">x" + std::to_string(xp.streakCount) + "</span></div>";
-
-                    if (xp.streakAddPt > 0 || !xp.streakDetail.empty()) {
-                        rml += "<div class=\"streak-stats-line\">";
-                        if (xp.streakAddPt > 0) {
-                            char multBuf[24];
-                            std::snprintf(multBuf, sizeof(multBuf), "x%.2f", xp.streakMult);
-                            rml += "<span class=\"streak-pts\">+" + std::to_string(xp.streakAddPt) + "</span>";
-                            rml += "<span class=\"streak-mult\">" + std::string(multBuf) + "</span>";
-                        } else {
-                            rml += "<span class=\"streak-pts\">" + EscapeRml(xp.streakDetail) + "</span>";
-                        }
-                        rml += "</div>";
-                    }
-
-                    if (xp.streakTimerPct > 0.0f) {
-                        char tbuf[24];
-                        std::snprintf(tbuf, sizeof(tbuf), "%.1f%%", xp.streakTimerPct);
-                        rml += "<div class=\"streak-timer-track\"><div class=\"streak-timer-fill\" style=\"width: ";
-                        rml += tbuf;
-                        rml += ";\"></div></div>";
-                    }
-                    rml += "</div>";
-                } else if (xp.summary.active && xp.summary.alpha > 0.01f) {
-                    char sumSty[80];
-                    std::snprintf(sumSty, sizeof(sumSty), "opacity: %.2f; transform: translateX(%.1fdp);", xp.summary.alpha, xp.summary.slideX);
-                    rml += "<div class=\"summary-card glass-tile\" style=\"";
-                    rml += sumSty;
-                    rml += "\"><img class=\"frosted-bg\" src=\"$backdrop_blur\" /><div class=\"summary-inner\">";
-                    if (!xp.summary.fallbackLines.empty()) {
-                        for (const auto& sl : xp.summary.fallbackLines) {
-                            rml += "<div class=\"summary-sub\">" + EscapeRml(sl) + "</div>";
-                        }
-                    } else {
-                        char multBuf[24];
-                        std::snprintf(multBuf, sizeof(multBuf), "x%.2f", xp.summary.mult);
-                        rml += "<div class=\"summary-kicker\">STREAK SETTLED  //  " + std::to_string(xp.summary.kills) + " KILLS</div>";
-                        rml += "<div class=\"summary-big\">+" + std::to_string(xp.summary.totalXp) + " XP</div>";
-                        rml += "<div class=\"summary-sub\">BASE +" + std::to_string(xp.summary.basePts) + "  (" + std::string(multBuf) + ")</div>";
-                    }
-                    rml += "</div></div>";
-                }
-
-                // Structured Combat Kill Rows
-                if (!xp.killRows.empty()) {
-                    rml += "<div class=\"kill-feed\">";
-                    for (size_t i = 0; i < xp.killRows.size(); ++i) {
-                        const auto& kr = xp.killRows[i];
-                        bool isLatest = (i + 1 == xp.killRows.size());
-                        char styBuf[80];
-                        std::snprintf(styBuf, sizeof(styBuf), "opacity: %.2f; transform: translateX(%.1fdp);", kr.alpha, kr.slideX);
-                        rml += isLatest ? "<div class=\"kill-row latest\" style=\""
-                                        : "<div class=\"kill-row\" style=\"";
-                        rml += styBuf;
-                        rml += "\"><div class=\"kill-diamond\"></div>";
-                        if (kr.seq > 0) {
-                            rml += "<span class=\"kill-seq\">#" + std::to_string(kr.seq) + "</span>";
-                        }
-                        rml += "<span class=\"kill-mob\">" + EscapeRml(kr.mob) + "</span>";
-                        for (const auto& tg : kr.tags) {
-                            rml += IsHeadshotTag(tg) ? "<span class=\"kill-tag hs\">" : "<span class=\"kill-tag\">";
-                            rml += EscapeRml(tg) + "</span>";
-                        }
-                        if (kr.pts > 0) {
-                            rml += "<span class=\"kill-pts\">+" + std::to_string(kr.pts) + "</span>";
-                        }
-                        rml += "</div>";
-                    }
-                    rml += "</div>";
-                }
-
-                // Support / Action Stream
-                if (!xp.actionRows.empty()) {
-                    rml += "<div class=\"action-feed\">";
-                    for (const auto& ar : xp.actionRows) {
-                        char styBuf[80];
-                        std::snprintf(styBuf, sizeof(styBuf), "opacity: %.2f; transform: translateX(%.1fdp);", ar.alpha, ar.slideX);
-                        std::string cls = "action-line";
-                        if (ar.kind == "dodge") cls += " dodge";
-                        else if (ar.kind == "bonus") cls += " bonus";
-                        rml += "<div class=\"" + cls + "\" style=\"";
-                        rml += styBuf;
-                        rml += "\">" + EscapeRml(ar.text) + "</div>";
-                    }
-                    rml += "</div>";
-                }
-
-                rml += "</div>";
-            }
-        }
-        if (rml != lastXpRml_) {
-            xpEl->SetInnerRML(rml);
-            lastXpRml_ = std::move(rml);
-        }
-    }
-
-    // (Section 7: Multi-Weapon Selector now runs in dedicated UiHost::UpdateWpnSelectorDoc() on wpnselDoc_)
+    // (Sections 5/6/8 — BossHP, HitFeedback, XP/Killstreak — are now driven 100% by Open Bridge v2 AS Widgets in #widgets-slot!)
+    // (Section 7: Multi-Weapon Selector runs in dedicated UiHost::UpdateWpnSelectorDoc() on wpnselDoc_)
 
     // 9b. Bottom-Left Division 2 Dual-State Chatbox (SayText + HUD_PRINTTALK)
     if (Rml::Element* chatEl = overlayDoc_->GetElementById("chat-slot")) {
@@ -3073,14 +3733,14 @@ void UiHost::UpdateOverlayDom() {
             if (expanded || !visible.empty()) {
                 rml += "<div class=\"chat-root\">";
                 if (expanded) {
-                    rml += "<div class=\"chat-chrome-top\">"
+                    rml += "<div id=\"chat-chrome-top\" class=\"chat-chrome-top\">"
                            "<div class=\"chat-chrome-tag\"><span class=\"chat-chrome-dm\"></span><span class=\"chat-chrome-txt\">SHD // COMMS CHANNEL</span></div>"
                            "</div>";
                 }
 
                 const char* shellCls = expanded ? "chat-shell expanded"
                                                 : ((idleStyle == 1) ? "chat-shell idle-glass" : "chat-shell idle-none");
-                rml += "<div class=\"";
+                rml += "<div id=\"chat-shell\" class=\"";
                 rml += shellCls;
                 rml += "\">";
 
@@ -3330,9 +3990,59 @@ void UiHost::UpdateOverlayDom() {
                 rml += "</div>"; // .chat-root
             }
         }
+        bool chatDomRebuilt = false;
         if (rml != lastChatRml_) {
             chatEl->SetInnerRML(rml);
             lastChatRml_ = std::move(rml);
+            chatDomRebuilt = true;
+        }
+
+        // Smooth dual-state expand / collapse animation for chatbox chrome & frosted shell
+        const float chatDt = std::clamp(hs.deltaTime, 0.001f, 0.05f);
+        if (chatExpandedNow) {
+            chatExpandAnim_ = (std::min)(1.0f, chatExpandAnim_ + chatDt * 6.5f);
+        } else {
+            chatExpandAnim_ = (std::max)(0.0f, chatExpandAnim_ - chatDt * 7.5f);
+        }
+        const float cInv = 1.0f - chatExpandAnim_;
+        const float cEase = 1.0f - cInv * cInv * cInv;
+        if (chatExpandedNow) {
+            if (Rml::Element* topChrome = overlayDoc_->GetElementById("chat-chrome-top")) {
+                char opB[20], tfB[48];
+                std::snprintf(opB, sizeof(opB), "%.2f", cEase);
+                if (chatExpandAnim_ >= 0.995f) {
+                    std::snprintf(tfB, sizeof(tfB), "none");
+                } else {
+                    std::snprintf(tfB, sizeof(tfB), "translateY(%.1fdp)", (1.0f - cEase) * 6.0f);
+                }
+                if (chatDomRebuilt) {
+                    topChrome->SetProperty("opacity", opB);
+                    topChrome->SetProperty("transform", tfB);
+                    propCache_["chat.top.o"] = opB;
+                    propCache_["chat.top.tf"] = tfB;
+                } else {
+                    SetPropCached(topChrome, "chat.top.o", "opacity", opB);
+                    SetPropCached(topChrome, "chat.top.tf", "transform", tfB);
+                }
+            }
+            if (Rml::Element* shellEl = overlayDoc_->GetElementById("chat-shell")) {
+                char opB[20], tfB[48];
+                std::snprintf(opB, sizeof(opB), "%.2f", 0.55f + 0.45f * cEase);
+                if (chatExpandAnim_ >= 0.995f) {
+                    std::snprintf(tfB, sizeof(tfB), "none");
+                } else {
+                    std::snprintf(tfB, sizeof(tfB), "translateY(%.1fdp)", (1.0f - cEase) * 5.0f);
+                }
+                if (chatDomRebuilt) {
+                    shellEl->SetProperty("opacity", opB);
+                    shellEl->SetProperty("transform", tfB);
+                    propCache_["chat.sh.o"] = opB;
+                    propCache_["chat.sh.tf"] = tfB;
+                } else {
+                    SetPropCached(shellEl, "chat.sh.o", "opacity", opB);
+                    SetPropCached(shellEl, "chat.sh.tf", "transform", tfB);
+                }
+            }
         }
 
         // 9c. Chat Right-Click Tactical Copy Context Menu (Top-Level Fixed Overlay)
@@ -3397,9 +4107,34 @@ void UiHost::UpdateOverlayDom() {
                     ctxRml += "</div>";
                 }
             }
+            bool ctxRebuilt = false;
             if (ctxRml != lastChatCtxRml_) {
                 ctxEl->SetInnerRML(ctxRml);
                 lastChatCtxRml_ = std::move(ctxRml);
+                ctxRebuilt = true;
+            }
+            if (chatCtxEntryId_ != 0) {
+                if (Rml::Element* cmEl = overlayDoc_->GetElementById("chat-ctx-menu")) {
+                    const float ct = std::clamp(static_cast<float>(now - chatCtxOpenAt_) / 0.12f, 0.0f, 1.0f);
+                    const float cinv = 1.0f - ct;
+                    const float ce = 1.0f - cinv * cinv * cinv;
+                    char opB[20], tfB[64];
+                    std::snprintf(opB, sizeof(opB), "%.2f", ce);
+                    if (ct >= 0.995f) {
+                        std::snprintf(tfB, sizeof(tfB), "none");
+                    } else {
+                        std::snprintf(tfB, sizeof(tfB), "translateY(%.1fdp) scale(%.3f)", -5.0f * (1.0f - ce), 0.96f + 0.04f * ce);
+                    }
+                    if (ctxRebuilt) {
+                        cmEl->SetProperty("opacity", opB);
+                        cmEl->SetProperty("transform", tfB);
+                        propCache_["chat.ctx.o"] = opB;
+                        propCache_["chat.ctx.tf"] = tfB;
+                    } else {
+                        SetPropCached(cmEl, "chat.ctx.o", "opacity", opB);
+                        SetPropCached(cmEl, "chat.ctx.tf", "transform", tfB);
+                    }
+                }
             }
         }
     }
@@ -3639,6 +4374,9 @@ void UiHost::EnsureWselCardPool(size_t needed) {
         Rml::Element* tileTop = c.card->AppendChild(wpnselDoc_->CreateElement("div"));
         tileTop->SetClassNames("wsel-tile-top");
 
+        c.selFlash = tileTop->AppendChild(wpnselDoc_->CreateElement("div"));
+        c.selFlash->SetClassNames("wsel-sel-flash");
+
         c.iconImg = tileTop->AppendChild(wpnselDoc_->CreateElement("img"));
         c.iconImg->SetClassNames("wsel-icon hidden");
 
@@ -3703,6 +4441,8 @@ void UiHost::UpdateWpnSelectorDoc(bool canShow, bool& docShownThisFrame) {
                     prev.card->SetClass("selected", false);
                     prev.selected = false;
                 }
+                if (prev.card) prev.card->SetProperty("transform", "none");
+                if (prev.selFlash) prev.selFlash->SetProperty("display", "none");
             }
             if (newIdx >= 0 && static_cast<size_t>(newIdx) < wselCards_.size()) {
                 auto& cur = wselCards_[static_cast<size_t>(newIdx)];
@@ -3710,6 +4450,8 @@ void UiHost::UpdateWpnSelectorDoc(bool canShow, bool& docShownThisFrame) {
                     cur.card->SetClass("selected", true);
                     cur.selected = true;
                 }
+                wselSelChangedAt_ = GetHudState().elapsedTime;
+                wselFlashIdx_ = newIdx;
             }
             lastWselHighlightIdx_ = newIdx;
         }
@@ -3956,6 +4698,31 @@ void UiHost::UpdateWpnSelectorDoc(bool canShow, bool& docShownThisFrame) {
     if (!wpnselDoc_->IsVisible()) {
         wpnselDoc_->Show();
         docShownThisFrame = true;
+    }
+
+    // Crisp 0.11s in-place lock-on flash + subtle vertical detent nudge (zero horizontal drift!)
+    if (wselFlashIdx_ >= 0 && static_cast<size_t>(wselFlashIdx_) < wselCards_.size()) {
+        auto& fc = wselCards_[static_cast<size_t>(wselFlashIdx_)];
+        const float fAge = static_cast<float>(GetHudState().elapsedTime - wselSelChangedAt_);
+        if (fAge >= 0.0f && fAge < 0.11f) {
+            const float ft = fAge / 0.11f;
+            const float decay = (1.0f - ft) * (1.0f - ft);
+            if (fc.selFlash) {
+                char oBuf[20];
+                std::snprintf(oBuf, sizeof(oBuf), "%.2f", std::clamp(decay * 0.45f, 0.0f, 1.0f));
+                fc.selFlash->SetProperty("display", "block");
+                fc.selFlash->SetProperty("opacity", oBuf);
+            }
+            if (fc.card) {
+                char tfB[40];
+                std::snprintf(tfB, sizeof(tfB), "translateY(%.1fdp)", -2.5f * decay);
+                fc.card->SetProperty("transform", tfB);
+            }
+        } else {
+            if (fc.selFlash) fc.selFlash->SetProperty("display", "none");
+            if (fc.card) fc.card->SetProperty("transform", "none");
+            wselFlashIdx_ = -1;
+        }
     }
 
     char lxBuf[24], tyBuf[24], opBuf[24], tfBuf[64];
@@ -4649,6 +5416,7 @@ bool UiHost::HandleChatWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam
             int visIdx = -1;
             if (HitTestChatLog(mx, my, eid, cp, visIdx) && visIdx >= 0) {
                 chatCtxEntryId_ = eid;
+                chatCtxOpenAt_ = GetHudState().elapsedTime;
                 chatCtxX_ = static_cast<int>(mx) + 4;
                 chatCtxY_ = static_cast<int>(my) - 4;
             }
@@ -4925,6 +5693,7 @@ void UiHost::HandleScoreboardMouseClick(bool rightButton, bool down) {
     // 2. Click on a player row -> open / move Tactical Dossier context menu
     if (sbHoverPlayerIdx_ > 0) {
         sbCtxPlayerIdx_ = sbHoverPlayerIdx_;
+        sbCtxOpenAt_ = GetHudState().elapsedTime;
         const float dpRatio = context_ ? (std::max)(0.5f, context_->GetDensityIndependentPixelRatio()) : 1.0f;
         const int maxX = (std::max)(12, static_cast<int>(static_cast<float>(sbLastUiW_) / dpRatio) - 318);
         const int maxY = (std::max)(12, static_cast<int>(static_cast<float>(sbLastUiH_) / dpRatio) - 295);
@@ -5075,11 +5844,33 @@ void UiHost::UpdateScoreboardDom() {
     if (!sbEl) return;
 
     auto& tracker = ScoreboardTracker::Instance();
-    std::string rml;
-    if (IsPluginEnabled() && tracker.IsVisible()) {
+    const auto& hs = GetHudState();
+    const double now = hs.elapsedTime;
+    const float dt = std::clamp(hs.deltaTime, 0.001f, 0.05f);
+    const bool wantVisible = IsPluginEnabled() && tracker.IsVisible();
+    sbWasVisible_ = wantVisible;
+
+    if (wantVisible) {
+        // Crisp 0.17s ease-out boot-in
+        sbAnim_ = (std::min)(1.0f, sbAnim_ + dt * 5.9f);
+    } else {
+        // Snappy 0.12s fade-out on Tab release so gameplay resumes immediately without visual pop
+        sbAnim_ = (std::max)(0.0f, sbAnim_ - dt * 8.5f);
+    }
+
+    if (!wantVisible && sbAnim_ <= 0.01f) {
+        if (!lastScoreboardRml_.empty()) {
+            sbEl->SetInnerRML("");
+            lastScoreboardRml_.clear();
+        }
+        SetPropCached(sbEl, "sb.op", "opacity", "0.00");
+        return;
+    }
+
+    bool domRebuilt = false;
+    if (wantVisible) {
+        std::string rml;
         const auto snap = tracker.BuildSnapshot();
-        const auto& hs = GetHudState();
-        const double now = hs.elapsedTime;
         const bool showAvatar = IsScoreboardAvatarEnabled();
         const bool showVitals = IsScoreboardVitalsEnabled();
         const bool showLoss = IsScoreboardLossEnabled();
@@ -5107,11 +5898,11 @@ void UiHost::UpdateScoreboardDom() {
             timeStr = tbuf;
         }
 
-        // Native FreeType em-unit scaling (ZERO CSS transform: scale() -> razor-sharp glyphs & zero text jitter!)
+        // Native FreeType em-unit scaling (ZERO CSS transform: scale() when settled -> razor-sharp glyphs!)
         char scaleSty[48];
         std::snprintf(scaleSty, sizeof(scaleSty), "font-size: %.2fdp;", 16.0f * sbScale);
 
-        rml += "<div class=\"sb-backdrop\"><div class=\"sb-wrap\" style=\"";
+        rml += "<div class=\"sb-backdrop\"><div id=\"sb-wrap\" class=\"sb-wrap\" style=\"";
         rml += scaleSty;
         rml += "\">";
 
@@ -5425,11 +6216,63 @@ void UiHost::UpdateScoreboardDom() {
         }
 
         rml += "</div>"; // .sb-backdrop
+
+        if (rml != lastScoreboardRml_) {
+            sbEl->SetInnerRML(rml);
+            lastScoreboardRml_ = std::move(rml);
+            domRebuilt = true;
+        }
     }
 
-    if (rml != lastScoreboardRml_) {
-        sbEl->SetInnerRML(rml);
-        lastScoreboardRml_ = std::move(rml);
+    // Apply silky per-frame Division 2 boot-in / fade-out + SHD topbar sweep + dossier pop-in.
+    // Once settled (sbAnim_ >= 0.995f), transform snaps to "none" so text stays 100% pixel-crisp!
+    const float invAnim = 1.0f - sbAnim_;
+    const float ease = 1.0f - invAnim * invAnim * invAnim;
+
+    char opBuf[24];
+    std::snprintf(opBuf, sizeof(opBuf), "%.2f", ease);
+    SetPropCached(sbEl, "sb.op", "opacity", opBuf);
+
+    if (Rml::Element* wrapEl = overlayDoc_->GetElementById("sb-wrap")) {
+        char tfBuf[64];
+        if (sbAnim_ >= 0.995f) {
+            std::snprintf(tfBuf, sizeof(tfBuf), "none");
+        } else {
+            const float slideY = wantVisible ? (-14.0f * (1.0f - ease)) : (-8.0f * (1.0f - ease));
+            const float sc = 0.972f + 0.028f * ease;
+            std::snprintf(tfBuf, sizeof(tfBuf), "translateY(%.1fdp) scale(%.3f)", slideY, sc);
+        }
+        if (domRebuilt) {
+            wrapEl->SetProperty("transform", tfBuf);
+            propCache_["sb.wrap.tf"] = tfBuf;
+        } else {
+            SetPropCached(wrapEl, "sb.wrap.tf", "transform", tfBuf);
+        }
+    }
+
+    // Smooth 0.12s ease-out pop-in for right-click Tactical Dossier context menu
+    if (sbCtxPlayerIdx_ > 0) {
+        if (Rml::Element* ctxEl = overlayDoc_->GetElementById("sb-ctx-menu")) {
+            const float ct = std::clamp(static_cast<float>(now - sbCtxOpenAt_) / 0.12f, 0.0f, 1.0f);
+            const float cinv = 1.0f - ct;
+            const float ce = 1.0f - cinv * cinv * cinv;
+            char cOpBuf[24], cTfBuf[64];
+            std::snprintf(cOpBuf, sizeof(cOpBuf), "%.2f", ce);
+            if (ct >= 0.995f) {
+                std::snprintf(cTfBuf, sizeof(cTfBuf), "none");
+            } else {
+                std::snprintf(cTfBuf, sizeof(cTfBuf), "translateY(%.1fdp) scale(%.3f)", -6.0f * (1.0f - ce), 0.96f + 0.04f * ce);
+            }
+            if (domRebuilt) {
+                ctxEl->SetProperty("opacity", cOpBuf);
+                ctxEl->SetProperty("transform", cTfBuf);
+                propCache_["sb.ctx.o"] = cOpBuf;
+                propCache_["sb.ctx.tf"] = cTfBuf;
+            } else {
+                SetPropCached(ctxEl, "sb.ctx.o", "opacity", cOpBuf);
+                SetPropCached(ctxEl, "sb.ctx.tf", "transform", cTfBuf);
+            }
+        }
     }
 }
 
@@ -5437,31 +6280,113 @@ void UiHost::UpdateSquadDom() {
     if (!overlayDoc_) return;
 
     const auto& tracker = WorldTracker::Instance();
+    const auto& hs = GetHudState();
+    const double now = hs.elapsedTime;
+    const float dt = std::clamp(hs.deltaTime, 0.001f, 0.05f);
     const int baseHp = GetBaseMaxHealth();
     const int baseAp = GetBaseMaxArmor();
 
     // 1. Bottom-Right Frameless Division 2 Squad Roster (Left = XP Level, Right = Distance)
     if (Rml::Element* squadEl = overlayDoc_->GetElementById("squad-slot")) {
-        char srBuf[24], sbBuf[24], ssBuf[32];
+        const auto& squad = tracker.GetSquad2D();
+        const bool sbBlocking = ScoreboardTracker::Instance().IsVisible() && !ConfigMenu::Instance().IsDragMode();
+        const bool wantSquadShow = IsSquad2dEnabled() && GetSquadMaxCount() > 0 && !squad.empty() && !sbBlocking;
+        if (wantSquadShow && !squadWasShown_) {
+            squadAppear_ = 0.0f;
+        }
+        squadWasShown_ = wantSquadShow;
+        if (wantSquadShow) {
+            squadAppear_ = (std::min)(1.0f, squadAppear_ + dt * 5.0f);
+        } else {
+            squadAppear_ = 0.0f;
+        }
+        const float sqInv = 1.0f - squadAppear_;
+        const float sqEase = 1.0f - sqInv * sqInv * sqInv;
+
+        char srBuf[24], sbBuf[24], ssBuf[64], soBuf[20];
         std::snprintf(srBuf, sizeof(srBuf), "%.2f%%", (std::max)(0.0f, 100.0f - GetSquadXPercent()));
         std::snprintf(sbBuf, sizeof(sbBuf), "%.2f%%", (std::max)(0.0f, 100.0f - GetSquadYPercent()));
-        std::snprintf(ssBuf, sizeof(ssBuf), "scale(%.2f)", GetSquadScale());
+        if (squadAppear_ >= 0.995f) {
+            std::snprintf(ssBuf, sizeof(ssBuf), "scale(%.2f)", GetSquadScale());
+        } else {
+            std::snprintf(ssBuf, sizeof(ssBuf), "translateX(%.1fdp) scale(%.2f)", (1.0f - sqEase) * 14.0f, GetSquadScale());
+        }
+        std::snprintf(soBuf, sizeof(soBuf), "%.2f", sqEase);
         SetPropCached(squadEl, "sq.r", "right", srBuf);
         SetPropCached(squadEl, "sq.b", "bottom", sbBuf);
         SetPropCached(squadEl, "sq.s", "transform", ssBuf);
+        SetPropCached(squadEl, "sq.o", "opacity", soBuf);
 
         std::string rml;
         if (IsSquad2dEnabled() && GetSquadMaxCount() > 0) {
-            const auto& squad = tracker.GetSquad2D();
             if (!squad.empty()) {
                 const bool multiCol = (squad.size() > 6);
                 auto appendSquadRow = [&](size_t idx, bool compact) {
                     const auto& tm = squad[idx];
                     const bool isDead = (tm.health <= 0);
                     const bool isLow = (!isDead && tm.health * 100 <= baseHp * 35);
+
+                    const float curHp = static_cast<float>((std::max)(0, tm.health));
+                    const float curAp = static_cast<float>((std::max)(0, tm.armor));
+                    float trailHp = curHp;
+                    float trailAp = curAp;
+                    bool hitFlash = false;
+                    bool apHitFlash = false;
+                    bool downFlash = false;
+                    bool reviveFlash = false;
+                    if (tm.playerIndex >= 1 && tm.playerIndex <= 32) {
+                        auto& sa = squadAnim_[tm.playerIndex];
+                        if (!sa.seen) {
+                            sa.seen = true;
+                            sa.prevHp = tm.health;
+                            sa.prevAp = tm.armor;
+                            sa.trailingHp = curHp;
+                            sa.trailingAp = curAp;
+                        } else {
+                            if (tm.health < sa.prevHp) {
+                                sa.hitAt = now;
+                            }
+                            if (tm.armor < sa.prevAp) {
+                                sa.apHitAt = now;
+                            }
+                            if (sa.prevHp > 0 && tm.health <= 0) {
+                                sa.downAt = now;
+                            } else if (sa.prevHp <= 0 && tm.health > 0) {
+                                sa.reviveAt = now;
+                            }
+                            sa.prevHp = tm.health;
+                            sa.prevAp = tm.armor;
+
+                            // Adaptive Main-HUD-grade trail velocity: big hits collapse cleanly within ~0.5s
+                            if (curHp < sa.trailingHp) {
+                                const float gap = sa.trailingHp - curHp;
+                                const float spd = (std::max)(68.0f, gap * 3.0f);
+                                sa.trailingHp = (std::max)(curHp, sa.trailingHp - dt * spd);
+                            } else {
+                                sa.trailingHp = curHp;
+                            }
+                            if (curAp < sa.trailingAp) {
+                                const float gap = sa.trailingAp - curAp;
+                                const float spd = (std::max)(68.0f, gap * 3.0f);
+                                sa.trailingAp = (std::max)(curAp, sa.trailingAp - dt * spd);
+                            } else {
+                                sa.trailingAp = curAp;
+                            }
+                        }
+                        trailHp = sa.trailingHp;
+                        trailAp = sa.trailingAp;
+                        hitFlash = (!isDead && (now - sa.hitAt) >= 0.0 && (now - sa.hitAt) < 0.28);
+                        apHitFlash = (!isDead && (now - sa.apHitAt) >= 0.0 && (now - sa.apHitAt) < 0.22);
+                        downFlash = (isDead && (now - sa.downAt) >= 0.0 && (now - sa.downAt) < 0.45);
+                        reviveFlash = (!isDead && (now - sa.reviveAt) >= 0.0 && (now - sa.reviveAt) < 0.60);
+                    }
+
                     std::string rowCls = compact ? "squad-row compact" : "squad-row";
                     if (isDead) rowCls += " dead";
                     else if (isLow) rowCls += " low";
+                    if (hitFlash) rowCls += " hit-flash";
+                    if (downFlash) rowCls += " down-flash";
+                    if (reviveFlash) rowCls += " revive-flash";
 
                     std::string shortName = tm.name;
                     size_t maxLen = compact ? 13 : 18;
@@ -5481,7 +6406,14 @@ void UiHost::UpdateSquadDom() {
                     rml += "</div>";
 
                     rml += "<div class=\"squad-main-col\">";
-                    rml += "<div class=\"squad-name-line\"><div class=\"squad-vbar\"></div>";
+                    rml += "<div class=\"squad-name-line\"><div class=\"squad-vbar\"";
+                    if (isLow && !hitFlash && !reviveFlash) {
+                        float pulse = 0.52f + 0.48f * (0.5f + 0.5f * std::sin(static_cast<float>(now) * 5.6f));
+                        char pvBuf[28];
+                        std::snprintf(pvBuf, sizeof(pvBuf), " style=\"opacity: %.2f;\"", pulse);
+                        rml += pvBuf;
+                    }
+                    rml += "></div>";
                     if (IsAllyGlowEnabled() || IsTm3dDiamondEnabled()) {
                         SquadColorRgb sc = WorldTracker::GetSquadColor(tm.playerIndex, GetAllyGlowColorMode());
                         rml += "<div class=\"squad-color-dm\" style=\"background-color: ";
@@ -5498,28 +6430,90 @@ void UiHost::UpdateSquadDom() {
                     }
                     rml += "</div>";
 
-                    constexpr int kSegs = 6;
-                    const bool overAp = (tm.armor > baseAp);
-                    float apNorm = static_cast<float>(tm.armor) / static_cast<float>(baseAp);
-                    rml += "<div class=\"squad-ap-row\">";
-                    for (int i = 0; i < kSegs; ++i) {
-                        float fill = isDead ? 0.0f : std::clamp(apNorm * static_cast<float>(kSegs) - static_cast<float>(i), 0.0f, 1.0f);
-                        char wbuf[20];
-                        std::snprintf(wbuf, sizeof(wbuf), "%.0f%%", fill * 100.0f);
-                        rml += "<div class=\"squad-ap-seg\"><div class=\"";
-                        rml += overAp ? "squad-ap-fill over" : "squad-ap-fill";
-                        rml += "\" style=\"width: ";
-                        rml += wbuf;
-                        rml += ";\"></div></div>";
+                    // Live-elastic Division 2 barcode armor (6 white base + dynamic compressed blue bonus bars!)
+                    constexpr int kBaseSegs = 6;
+                    const int kMaxBonusSegs = compact ? 12 : 18;
+                    const float apStep = static_cast<float>(baseAp) / static_cast<float>(kBaseSegs);
+                    const float maxShownAp = isDead ? 0.0f : (std::max)(curAp, trailAp);
+                    const float maxOverAp = (std::max)(0.0f, maxShownAp - static_cast<float>(baseAp));
+                    const float curOverAp = isDead ? 0.0f : (std::max)(0.0f, curAp - static_cast<float>(baseAp));
+
+                    int bonusSegs = 0;
+                    float bonusStep = apStep;
+                    if (maxOverAp > 0.01f) {
+                        float exactBars = 0.0f;
+                        const float tier1 = 9.0f * apStep;  // +150 AP (1 bar per ~16.7 AP -> 1..9 bars)
+                        const float tier2 = 33.0f * apStep; // +550 AP (3x step -> 9..17 bars)
+                        if (maxOverAp <= tier1) {
+                            exactBars = maxOverAp / apStep;
+                        } else if (maxOverAp <= tier2) {
+                            exactBars = 9.0f + (maxOverAp - tier1) / (3.0f * apStep);
+                        } else {
+                            exactBars = 17.0f + (maxOverAp - tier2) / (10.0f * apStep);
+                        }
+                        bonusSegs = std::clamp(static_cast<int>(std::lround(exactBars)), 1, kMaxBonusSegs);
+                        bonusStep = maxOverAp / static_cast<float>(bonusSegs);
+                    }
+                    const int totalApSegs = kBaseSegs + bonusSegs;
+
+                    std::string apRowCls = "squad-ap-row";
+                    if (totalApSegs > 14) apRowCls += " barcode";
+                    else if (totalApSegs > 8) apRowCls += " dense";
+                    if (apHitFlash) apRowCls += " ap-hit";
+
+                    rml += "<div class=\"" + apRowCls + "\">";
+                    for (int i = 0; i < totalApSegs; ++i) {
+                        const bool isBonus = (i >= kBaseSegs);
+                        float fillPct = 0.0f;
+                        float trailPct = 0.0f;
+                        if (!isDead) {
+                            if (!isBonus) {
+                                const float segStart = static_cast<float>(i) * apStep;
+                                fillPct = std::clamp((curAp - segStart) / apStep, 0.0f, 1.0f) * 100.0f;
+                                trailPct = std::clamp((maxShownAp - segStart) / apStep, 0.0f, 1.0f) * 100.0f;
+                            } else {
+                                const float segStart = static_cast<float>(i - kBaseSegs) * bonusStep;
+                                fillPct = std::clamp((curOverAp - segStart) / bonusStep, 0.0f, 1.0f) * 100.0f;
+                                trailPct = std::clamp((maxOverAp - segStart) / bonusStep, 0.0f, 1.0f) * 100.0f;
+                            }
+                        }
+                        rml += isBonus ? "<div class=\"squad-ap-seg bonus\">" : "<div class=\"squad-ap-seg\">";
+                        if (trailPct > fillPct + 0.5f) {
+                            char tbuf[20];
+                            std::snprintf(tbuf, sizeof(tbuf), "%.0f%%", trailPct);
+                            rml += "<div class=\"squad-ap-trail\" style=\"width: ";
+                            rml += tbuf;
+                            rml += ";\"></div>";
+                        }
+                        if (fillPct > 0.5f) {
+                            char wbuf[20];
+                            std::snprintf(wbuf, sizeof(wbuf), "%.0f%%", fillPct);
+                            rml += isBonus ? "<div class=\"squad-ap-fill over\" style=\"width: "
+                                           : "<div class=\"squad-ap-fill\" style=\"width: ";
+                            rml += wbuf;
+                            rml += ";\"></div>";
+                        }
+                        rml += "</div>";
                     }
                     rml += "</div>";
 
+                    // Dynamic-max Health Bar + Adaptive White Damage Trail
                     rml += "<div class=\"squad-hp-track\">";
                     if (!isDead) {
-                        if (tm.health > baseHp) {
-                            float denom = static_cast<float>(tm.health);
+                        const float maxShownHp = (std::max)(curHp, trailHp);
+                        const bool hasOverScale = (maxShownHp > static_cast<float>(baseHp));
+                        const float denom = hasOverScale ? maxShownHp : static_cast<float>(baseHp);
+                        if (trailHp > curHp + 0.5f) {
+                            float trPct = std::clamp(trailHp * 100.0f / denom, 0.0f, 100.0f);
+                            char tbuf[20];
+                            std::snprintf(tbuf, sizeof(tbuf), "%.1f%%", trPct);
+                            rml += "<div class=\"squad-hp-trail\" style=\"width: ";
+                            rml += tbuf;
+                            rml += ";\"></div>";
+                        }
+                        if (curHp > static_cast<float>(baseHp)) {
                             float basePct = std::clamp(static_cast<float>(baseHp) * 100.0f / denom, 0.0f, 100.0f);
-                            float overPct = std::clamp(100.0f - basePct, 0.0f, 100.0f);
+                            float overPct = std::clamp((curHp - static_cast<float>(baseHp)) * 100.0f / denom, 0.0f, 100.0f);
                             char bbuf[20], obuf[20];
                             std::snprintf(bbuf, sizeof(bbuf), "%.1f%%", basePct);
                             std::snprintf(obuf, sizeof(obuf), "%.1f%%", overPct);
@@ -5531,7 +6525,7 @@ void UiHost::UpdateSquadDom() {
                             rml += obuf;
                             rml += ";\"></div>";
                         } else {
-                            float hpPct = std::clamp(static_cast<float>(tm.health) * 100.0f / static_cast<float>(baseHp), 0.0f, 100.0f);
+                            float hpPct = std::clamp(curHp * 100.0f / denom, 0.0f, 100.0f);
                             char hbuf[20];
                             std::snprintf(hbuf, sizeof(hbuf), "%.1f%%", hpPct);
                             rml += isLow ? "<div class=\"squad-hp-fill low\" style=\"width: "
@@ -5964,6 +6958,10 @@ void UiHost::SyncModelAndMotion() {
 
     // --- Armor: 10 white base segments + dynamically compressed blue barcode bonus segments ---
     int ap = (std::max)(0, s.armor);
+    if (prevVitalsArmor_ > 0 && ap == 0) {
+        armorBreakFlashAt_ = s.elapsedTime;
+    }
+    prevVitalsArmor_ = ap;
     setVar(dmHasArmor_, (ap > 0), "has_armor");
     setVar(dmHasOverArmor_, (ap > baseArmor), "has_over_armor");
     setVar(dmOverArmorText_, dmHasOverArmor_ ? ("+" + std::to_string(ap - baseArmor)) : std::string(), "over_armor_text");
@@ -5973,6 +6971,17 @@ void UiHost::SyncModelAndMotion() {
 
     // --- Primary ammo ---
     bool hasClip = s.hasActiveWeapon && (s.clip >= 0);
+    if (hasClip) {
+        if (s.weaponId == prevVitalsWeaponId_ && prevVitalsClip_ >= 0 && s.clip != prevVitalsClip_) {
+            ammoPulseAt_ = s.elapsedTime;
+            ammoPulseIsReload_ = (s.clip > prevVitalsClip_);
+        }
+        prevVitalsWeaponId_ = s.weaponId;
+        prevVitalsClip_ = s.clip;
+    } else {
+        prevVitalsWeaponId_ = s.weaponId;
+        prevVitalsClip_ = -1;
+    }
     setVar(dmWeaponName_, s.weaponName.empty() ? std::string("READY") : s.weaponName, "weapon_name");
     if (hasClip) {
         setVar(dmClipText_, std::to_string(s.clip), "clip_text");
@@ -6094,6 +7103,48 @@ void UiHost::SyncModelAndMotion() {
             char opBuf[24];
             std::snprintf(opBuf, sizeof(opBuf), "%.2f", appEase);
             SetPropCached(anchorEl, "anch.o", "opacity", opBuf);
+        }
+
+        // Tactile ammo clip micro-pulse on fire (0.09s) / reload (0.18s); snaps to "none" when idle!
+        if (Rml::Element* clipEl = vitalsDoc_->GetElementById("ammo-clip-el")) {
+            const float dur = ammoPulseIsReload_ ? 0.18f : 0.09f;
+            const float pAge = static_cast<float>(s.elapsedTime - ammoPulseAt_);
+            if (pAge >= 0.0f && pAge < dur) {
+                const float pt = pAge / dur;
+                const float decay = (1.0f - pt) * (1.0f - pt);
+                const float bump = (ammoPulseIsReload_ ? 0.12f : 0.085f) * decay;
+                char scBuf[32];
+                std::snprintf(scBuf, sizeof(scBuf), "scale(%.3f)", 1.0f + bump);
+                SetPropCached(clipEl, "clip.tf", "transform", scBuf);
+                clipEl->SetClass("reload-pop", ammoPulseIsReload_);
+            } else {
+                SetPropCached(clipEl, "clip.tf", "transform", "none");
+                clipEl->SetClass("reload-pop", false);
+            }
+        }
+
+        // Restrained Division 2 critical HP breathing edge / armor-break flash along left weapon tile edge
+        if (Rml::Element* edgeEl = vitalsDoc_->GetElementById("vitals-alert-edge")) {
+            const float brkAge = static_cast<float>(s.elapsedTime - armorBreakFlashAt_);
+            const bool brkActive = (brkAge >= 0.0f && brkAge < 0.55f);
+            float edgeOp = 0.0f;
+            bool isShatter = false;
+            if (brkActive) {
+                const float bt = 1.0f - (brkAge / 0.55f);
+                edgeOp = bt * bt * 0.95f;
+                isShatter = true;
+            }
+            if (dmLowHealth_) {
+                const float breath = 0.35f + 0.60f * (0.5f + 0.5f * std::sin(static_cast<float>(s.elapsedTime) * 5.2f));
+                if (breath >= edgeOp) {
+                    edgeOp = breath;
+                    isShatter = false;
+                }
+            }
+            edgeEl->SetClass("shatter", isShatter);
+            char eOp[20];
+            std::snprintf(eOp, sizeof(eOp), "%.2f", edgeOp);
+            SetPropCached(edgeEl, "vedge.o", "opacity", eOp);
         }
     }
 

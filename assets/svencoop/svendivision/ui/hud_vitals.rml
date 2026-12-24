@@ -23,6 +23,7 @@
                 <!-- Left Large Tile: Weapon Primary + Secondary Ammo (82dp) -->
                 <div class="glass-tile tile-weapon">
                     <img class="frosted-bg" src="$backdrop_blur" />
+                    <div id="vitals-alert-edge" class="vitals-alert-edge"></div>
                     <div class="shd-brk tl"></div>
                     <div class="shd-brk tr"></div>
                     <div class="shd-brk bl"></div>
@@ -41,7 +42,7 @@
                         </div>
 
                         <div class="col-ammo">
-                            <div class="ammo-clip" data-class-low="low_ammo">{{ clip_text }}</div>
+                            <div id="ammo-clip-el" class="ammo-clip" data-class-low="low_ammo">{{ clip_text }}</div>
                             <div class="ammo-reserve" data-if="reserve_text != ''">{{ reserve_text }}</div>
                         </div>
 

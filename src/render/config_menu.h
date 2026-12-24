@@ -52,6 +52,7 @@ private:
         // Anchor mode: 0=left-top, 1=center-top, 2=right-top, 3=right-bottom, 4=left-bottom
         int anchorMode = 0;
         bool isBridge = false;
+        std::string widgetId; // Non-empty for dynamic Open Bridge v2 server widgets
     };
 
     struct ActiveSliderDrag {
@@ -89,6 +90,8 @@ private:
     int wasSdlRelative_ = 0;
     bool mouseBtnDown_[2] = {false, false};
     float drawerAnim_ = 0.0f; // 0 = hidden off-left, 1 = fully slid in
+    float toolbarAnim_ = 0.0f; // 0 = hidden off-top, 1 = slid down
+    float tabAnim_ = 1.0f;     // 0 -> 1 smooth fade + rise on tab switch
 
     int mouseX_ = 640;
     int mouseY_ = 360;

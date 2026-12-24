@@ -739,9 +739,10 @@ int MsgFunc_SetFOV(const char* pszName, int iSize, void* pbuf) {
 }
 
 int MsgFunc_InitHUD(const char* pszName, int iSize, void* pbuf) {
-    // Sven Co-op sends InitHUD on every changelevel / reconnect (even when HUD_VidInit is skipped!)
+    // Sven Co-op sends InitHUD on join/changelevel (often right AFTER ClientPutInServer HELLO!);
+    // preserve active bridge HELLO session & widget blueprints while clearing transient combat bars.
     ResetUserMsgState();
-    ResetTextMsgState();
+    ResetTextMsgStateForInitHud();
     UiHost::Instance().OnMapChange();
     return g_origInitHud ? g_origInitHud(pszName, iSize, pbuf) : 1;
 }

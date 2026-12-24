@@ -1,5 +1,5 @@
-﻿param(
-    [string]$Version = "0.9.20",
+param(
+    [string]$Version = "0.9.21",
     [ValidateSet("Release", "Debug")]
     [string]$Config = "Release"
 )

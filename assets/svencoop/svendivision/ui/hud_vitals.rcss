@@ -231,6 +231,23 @@ body {
     margin-right: 4dp;
 }
 
+.vitals-alert-edge {
+    display: block;
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 3dp;
+    height: 100%;
+    background-color: #FF3B30;
+    opacity: 0.0;
+    z-index: 4;
+    pointer-events: none;
+}
+
+.vitals-alert-edge.shatter {
+    background-color: #6CE4FF;
+}
+
 .tile-weapon-inner {
     display: flex;
     padding: 8dp 8dp 8dp 7dp;
@@ -295,7 +312,12 @@ body {
     line-height: 43dp;
     color: #FFFFFF;
     text-align: center;
+    transform-origin: center center;
     font-effect: shadow(1px 2px rgba(0, 0, 0, 225));
+}
+
+.ammo-clip.reload-pop {
+    color: #FFE4B0;
 }
 
 .ammo-clip.low {

@@ -1,72 +1,87 @@
 // ============================================================================
-// SvenDivisionBridge.as — ProjectSvenDivision Open Server Bridge SDK (v1)
+// SvenDivisionBridge.as — ProjectSvenDivision Open Server Bridge SDK
 // ============================================================================
-// Standalone, zero-dependency Sven Co-op AngelScript helper for ANY server
-// wishing to drive ProjectSvenDivision's Division 2 client HUD modules:
-//   - 3D Floating Damage Numbers (DMG) & Overhead 3D Monster HP Bars (MOBHP)
-//   - Top-Center Boss Health Bars & Top-3 DPS Ranking (BOSS / BRANK)
-//   - Multi-Target Hit Feedback Bars (HIT)
-//   - XP / Prestige / Killstreak / Kill Feed / Buff Badges (XP / STK / KILL / BUFF)
-//   - Weapon Gear Cards & Accurate Reload Ring Duration (WPNSPEC / WPN / RLD)
-//   - Custom Frosted Tactical Cards (PANEL / PANELCLR)
+// Standalone, zero-dependency, ZERO-PRECACHE Sven Co-op AngelScript helper for
+// ANY server wishing to drive ProjectSvenDivision's Division 2 client HUD:
+//   - Plug-and-play 3D Floating Damage Numbers (EnableAutoWorldDmg) — NO sprites!
+//   - Plug-and-play 3D Overhead Monster HP Bars (EnableAutoMobHp)  — NO sprites!
+//   - Sandboxed HTML/RML+CSS Custom Widgets (WidgetDef + WidgetTemplate + WidgetSet)
+//   - Optional Smart Building Blocks (WidgetBlock) + Player Home Toggles (WidgetOpt)
+//   - Main-HUD Buff Badges (SendBuffs), Reload Ring (SendReload/SendWeaponMeta)
 //
 // Zero Impact on Vanilla Clients:
 //   On connect, the server probes client CVar "sdiv_proto_ver" via QueryCvar2.
-//   Players WITHOUT ProjectSvenDivision installed receive ZERO bridge packets.
+//   Players WITHOUT ProjectSvenDivision installed receive ZERO bridge packets
+//   and download ZERO extra files.
 //
-// Quick Start (in your own Sven Co-op plugin):
+// Quick Start (2 lines for 3D Damage Numbers + 3D Monster HP Bars!):
 //   #include "SvenDivisionBridge"
 //   void PluginInit() {
-//       SdivBridge::Init("MyServer", "boss,hit,dmg,mobhp,panel");
-//       g_Hooks.RegisterHook(Hooks::Player::ClientPutInServer, @MyOnPutInServer);
-//       g_Hooks.RegisterHook(Hooks::Player::ClientDisconnect, @MyOnDisconnect);
+//       SdivBridge::Init("MyServer", "mobhp,dmg,widgets");
+//       SdivBridge::EnableAutoWorldDmg(true);
+//       SdivBridge::EnableAutoMobHp(true);
+//       // Optional: register your own v2 building-block widgets
+//       // SdivBridge::RegisterOnHandshake(@MyInitWidgets);
 //   }
-//   HookReturnCode MyOnPutInServer(CBasePlayer@ pPlayer) {
-//       SdivBridge::OnClientPutInServer(pPlayer);
-//       return HOOK_CONTINUE;
-//   }
-//   HookReturnCode MyOnDisconnect(CBasePlayer@ pPlayer) {
-//       SdivBridge::OnClientDisconnect(pPlayer);
-//       return HOOK_CONTINUE;
-//   }
-//   // Then anywhere (e.g. TakeDamage):
-//   //   SdivBridge::SendDamagePop(pAttacker, vecHitPos, iDmg, SdivBridge::DMG_CRIT);
-//   //   SdivBridge::SendMobHp(pAttacker, pMob.entindex(), vecHead, iHp, iMaxHp, 0, szName);
 // ============================================================================
 
 namespace SdivBridge {
 
 const string CVAR_PROTO    = "sdiv_proto_ver";
 const int    REQ_ID_BASE   = 915000;
-const int    PROTO_VERSION = 1;
+const int    PROTO_VERSION = 2;
 const string WIRE_PREFIX   = "\x01SDIV|";
 const uint   MAX_PAYLOAD   = 168; // 6-byte prefix + 168 + '\0' + 1-byte dest < 192B GoldSrc limit
 
 // Bitflags for SendDamagePop()
 const int DMG_NORMAL   = 0;
-const int DMG_HEAVY    = 1; // bit 0: crit / heavy hit
-const int DMG_KILL     = 2; // bit 1: killing blow (red + skull burst)
+const int DMG_HEAVY    = 1; // bit 0: crit / heavy hit (>33% maxHP)
+const int DMG_KILL     = 2; // bit 1: killing blow (red burst)
 const int DMG_ALLY     = 4; // bit 2: friendly / heal
 const int DMG_HEADSHOT = 8; // bit 3: headshot
 
 // Bitflags for SendMobHp()
 const int MOB_HOSTILE = 0;
-const int MOB_ALLY    = 1; // bit 0: friendly NPC (cyan bar)
-const int MOB_BOSS    = 2; // bit 1: boss / elite (wider SHD orange bar)
-const int MOB_MACHINE = 4; // bit 2: mechanical / turret (gold bar)
+const int MOB_ALLY    = 1; // bit 0: friendly NPC (green/cyan bar)
+const int MOB_BOSS    = 2; // bit 1: boss / elite (wider golden bar)
+const int MOB_MACHINE = 4; // bit 2: mechanical / turret
 
-// Bitflags for SendHit()
-const int HIT_DEAD       = 1; // bit 0: target eliminated
-const int HIT_ALLY       = 2; // bit 1: friendly unit
-const int HIT_BREAKABLE  = 4; // bit 2: func_breakable
-const int HIT_INVINCIBLE = 8; // bit 3: invincible target
+funcdef void OnHandshakeFunc(CBasePlayer@ pPlayer);
+funcdef void OnWidgetOptFunc(CBasePlayer@ pPlayer, const string&in szWidgetId, const string&in szOptKey, bool bVal);
 
 string g_szServerName = "SvenCoop";
-string g_szCaps       = "*";
+string g_szCaps       = "widgets";
 array<bool> g_aryActive(33, false);
 array<int>  g_aryVer(33, 0);
+array<OnHandshakeFunc@> g_aryHandshakeCbs;
+array<OnWidgetOptFunc@> g_aryWidgetOptCbs;
 bool g_bInited = false;
+bool g_bAutoWorldDmg = false;
+bool g_bAutoMobHp    = false;
+bool g_bCombatHooked = false;
+dictionary g_dicHeadshotAt;
+dictionary g_dicTplCache;
 CClientCommand@ g_pCmdHello = null;
+CClientCommand@ g_pCmdOpt = null;
+
+void RegisterOnHandshake(OnHandshakeFunc@ pCb)
+{
+	if(pCb !is null) g_aryHandshakeCbs.insertLast(@pCb);
+}
+
+void RegisterOnWidgetOpt(OnWidgetOptFunc@ pCb)
+{
+	if(pCb !is null) g_aryWidgetOptCbs.insertLast(@pCb);
+}
+
+void EnsureCap(const string&in szCap)
+{
+	if(g_szCaps == "*" || szCap.IsEmpty()) return;
+	if(g_szCaps.IsEmpty()) { g_szCaps = szCap; return; }
+	string szCheck = "," + g_szCaps + ",";
+	if(szCheck.Find("," + szCap + ",") == String::INVALID_INDEX)
+		g_szCaps += "," + szCap;
+}
 
 void EnsureSlot(int iIdx)
 {
@@ -124,6 +139,15 @@ void SendRaw(CBasePlayer@ pPlayer, const string&in szPayload, bool bReliable = f
 	m.End();
 }
 
+void SendHello(CBasePlayer@ pPlayer)
+{
+	if(!IsActive(pPlayer)) return;
+	string szHello = "HELLO|" + PROTO_VERSION + "|" + TruncateUtf8(Sanitize(g_szServerName), 36);
+	if(!g_szCaps.IsEmpty())
+		szHello += "|" + TruncateUtf8(Sanitize(g_szCaps), 80);
+	SendRaw(pPlayer, szHello, true);
+}
+
 void SetActive(CBasePlayer@ pPlayer, int iVer)
 {
 	if(pPlayer is null) return;
@@ -132,16 +156,17 @@ void SetActive(CBasePlayer@ pPlayer, int iVer)
 	EnsureSlot(iIdx);
 
 	bool bEnable = (iVer > 0);
-	bool bWasActive = g_aryActive[uint(iIdx)];
 	g_aryActive[uint(iIdx)] = bEnable;
 	g_aryVer[uint(iIdx)] = bEnable ? iVer : 0;
 
-	if(bEnable && !bWasActive)
+	if(bEnable)
 	{
-		string szHello = "HELLO|" + PROTO_VERSION + "|" + TruncateUtf8(Sanitize(g_szServerName), 36);
-		if(!g_szCaps.IsEmpty())
-			szHello += "|" + TruncateUtf8(Sanitize(g_szCaps), 80);
-		SendRaw(pPlayer, szHello, true);
+		SendHello(pPlayer);
+		for(uint i = 0; i < g_aryHandshakeCbs.length(); ++i)
+		{
+			if(g_aryHandshakeCbs[i] !is null)
+				g_aryHandshakeCbs[i](pPlayer);
+		}
 	}
 }
 
@@ -172,7 +197,8 @@ void OnClientPutInServer(CBasePlayer@ pPlayer)
 	EnsureSlot(iIdx);
 	g_aryActive[uint(iIdx)] = false;
 	g_aryVer[uint(iIdx)] = 0;
-	g_Scheduler.SetTimeout("SdivBridgeProbeDelayed", 1.5f, EHandle(pPlayer));
+	ProbePlayer(pPlayer);
+	g_Scheduler.SetTimeout("SdivBridgeProbeDelayed", 0.9f, EHandle(pPlayer));
 }
 
 void OnClientDisconnect(CBasePlayer@ pPlayer)
@@ -184,6 +210,24 @@ void OnClientDisconnect(CBasePlayer@ pPlayer)
 		g_aryActive[uint(iIdx)] = false;
 		g_aryVer[uint(iIdx)] = 0;
 	}
+}
+
+HookReturnCode HookPutInServer(CBasePlayer@ pPlayer)
+{
+	OnClientPutInServer(pPlayer);
+	return HOOK_CONTINUE;
+}
+
+HookReturnCode HookDisconnect(CBasePlayer@ pPlayer)
+{
+	OnClientDisconnect(pPlayer);
+	return HOOK_CONTINUE;
+}
+
+HookReturnCode HookMapChange()
+{
+	g_dicHeadshotAt.deleteAll();
+	return HOOK_CONTINUE;
 }
 
 HookReturnCode OnQueryCvar2(CBasePlayer@ pPlayer, int requestId, const string&in cvarName, const string&in value)
@@ -199,22 +243,191 @@ void OnCmdHello(const CCommand@ pArgs)
 {
 	CBasePlayer@ pPlayer = g_ConCommandSystem.GetCurrentPlayer();
 	if(pPlayer is null || !pPlayer.IsConnected()) return;
-	int iVer = (pArgs.ArgC() >= 2) ? atoi(pArgs.Arg(1)) : 1;
+	int iVer = (pArgs.ArgC() >= 2) ? atoi(pArgs.Arg(1)) : 2;
 	SetActive(pPlayer, iVer);
 }
 
+void OnCmdWidgetOpt(const CCommand@ pArgs)
+{
+	CBasePlayer@ pPlayer = g_ConCommandSystem.GetCurrentPlayer();
+	if(pPlayer is null || !pPlayer.IsConnected() || pArgs.ArgC() < 4) return;
+	string szId = pArgs.Arg(1);
+	string szOpt = pArgs.Arg(2);
+	bool bVal = (atoi(pArgs.Arg(3)) != 0);
+	for(uint i = 0; i < g_aryWidgetOptCbs.length(); ++i)
+	{
+		if(g_aryWidgetOptCbs[i] !is null)
+			g_aryWidgetOptCbs[i](pPlayer, szId, szOpt, bVal);
+	}
+}
+
 // Call once inside your plugin's PluginInit().
-// szCapabilities: comma-separated list from: xp,boss,hit,dmg,mobhp,wpn,buff,panel,radar,pvp (or "*" for all)
-void Init(const string&in szServerName, const string&in szCapabilities = "*")
+// szCapabilities: comma-separated list from: dmg,mobhp,wpn,buff,panel,radar,pvp,widgets (or "*" for all)
+void Init(const string&in szServerName, const string&in szCapabilities = "widgets")
 {
 	g_szServerName = szServerName.IsEmpty() ? "SvenCoop" : szServerName;
-	g_szCaps = szCapabilities.IsEmpty() ? "*" : szCapabilities;
+	g_szCaps = szCapabilities.IsEmpty() ? "widgets" : szCapabilities;
 	if(g_bInited) return;
 	g_bInited = true;
 
+	g_Hooks.RegisterHook(Hooks::Player::ClientPutInServer, @HookPutInServer);
+	g_Hooks.RegisterHook(Hooks::Player::ClientDisconnect, @HookDisconnect);
 	g_Hooks.RegisterHook(Hooks::Player::QueryCvar2, @OnQueryCvar2);
+	g_Hooks.RegisterHook(Hooks::Game::MapChange, @HookMapChange);
 	@g_pCmdHello = CClientCommand("sdiv_hello", "ProjectSvenDivision Open Bridge handshake", @OnCmdHello);
-	g_Scheduler.SetTimeout("SdivBridgeProbeAll", 1.2f);
+	@g_pCmdOpt = CClientCommand("sdiv_opt", "ProjectSvenDivision v2 widget option feedback", @OnCmdWidgetOpt);
+	g_Scheduler.SetTimeout("SdivBridgeProbeAll", 1.0f);
+}
+
+// =========================================================================
+// Plug-and-Play Built-in 3D Modules (ZERO sprites / ZERO precache!)
+//   Call EnableAutoWorldDmg(true) and/or EnableAutoMobHp(true) in PluginInit().
+//   Only players running SvenDivision.dll receive compact wire packets;
+//   vanilla players download nothing and see zero overhead.
+// =========================================================================
+
+string ResolveMonsterDisplayName(CBaseMonster@ pMob)
+{
+	if(pMob is null) return "";
+	string szName = pMob.m_FormattedName;
+	if(!szName.IsEmpty()) return szName;
+	string szCls = string(pMob.pev.classname);
+	if(szCls.StartsWith("monster_") && szCls.Length() > 8)
+		return szCls.SubString(8);
+	return szCls;
+}
+
+void EnsureCombatHooks()
+{
+	if(g_bCombatHooked) return;
+	g_bCombatHooked = true;
+	g_Hooks.RegisterHook(Hooks::Monster::MonsterTraceAttack, @OnAutoTraceAttack);
+	g_Hooks.RegisterHook(Hooks::Monster::MonsterTakeDamage, @OnAutoMonsterTakeDamage);
+	g_Hooks.RegisterHook(Hooks::Monster::MonsterKilled, @OnAutoMonsterKilled);
+}
+
+void EnableAutoWorldDmg(bool bEnable)
+{
+	g_bAutoWorldDmg = bEnable;
+	if(bEnable)
+	{
+		EnsureCap("dmg");
+		EnsureCombatHooks();
+	}
+}
+
+void EnableAutoMobHp(bool bEnable)
+{
+	g_bAutoMobHp = bEnable;
+	if(bEnable)
+	{
+		EnsureCap("mobhp");
+		EnsureCombatHooks();
+	}
+}
+
+HookReturnCode OnAutoTraceAttack(CBaseMonster@ pMonster, entvars_t@ pevAttacker, float flDamage,
+                                 Vector vecDir, const TraceResult& in ptr, int bitDamageType)
+{
+	if(!g_bAutoWorldDmg || pMonster is null || pevAttacker is null)
+		return HOOK_CONTINUE;
+	if(ptr.iHitgroup != HITGROUP_HEAD)
+		return HOOK_CONTINUE;
+	CBaseEntity@ pAtkEnt = g_EntityFuncs.Instance(pevAttacker);
+	CBasePlayer@ pPlayer = cast<CBasePlayer@>(pAtkEnt);
+	if(pPlayer is null || !IsActive(pPlayer))
+		return HOOK_CONTINUE;
+	g_dicHeadshotAt["" + pPlayer.entindex() + ":" + pMonster.entindex()] = g_Engine.time;
+	return HOOK_CONTINUE;
+}
+
+HookReturnCode OnAutoMonsterTakeDamage(DamageInfo@ info)
+{
+	if((!g_bAutoWorldDmg && !g_bAutoMobHp) || info is null || info.pVictim is null)
+		return HOOK_CONTINUE;
+	if(info.flDamage <= 0.0f)
+		return HOOK_CONTINUE;
+
+	CBaseMonster@ pMob = cast<CBaseMonster@>(info.pVictim);
+	if(pMob is null || pMob.IsPlayer())
+		return HOOK_CONTINUE;
+
+	CBasePlayer@ pAttacker = cast<CBasePlayer@>(info.pAttacker);
+	float flMaxHp = (pMob.pev.max_health > 0.0f) ? pMob.pev.max_health : pMob.pev.health;
+	if(flMaxHp < 1.0f) flMaxHp = 1.0f;
+	float flPostHp = pMob.pev.health - info.flDamage;
+	if(flPostHp < 0.0f) flPostHp = 0.0f;
+
+	// 1. 3D Floating Damage Number (sent to attacker)
+	if(g_bAutoWorldDmg && pAttacker !is null && IsActive(pAttacker))
+	{
+		int iDmg = int(info.flDamage + 0.5f);
+		if(iDmg > 0)
+		{
+			int iFlags = DMG_NORMAL;
+			if(info.flDamage >= flMaxHp * 0.33f) iFlags |= DMG_HEAVY;
+			if(flPostHp <= 0.0f) iFlags |= DMG_KILL;
+			if(pAttacker.IRelationship(pMob) < R_NO) iFlags |= DMG_ALLY;
+
+			string szHsKey = "" + pAttacker.entindex() + ":" + pMob.entindex();
+			float flHsAt = 0.0f;
+			if(g_dicHeadshotAt.get(szHsKey, flHsAt))
+			{
+				g_dicHeadshotAt.delete(szHsKey);
+				float flNow = g_Engine.time;
+				if(flNow >= flHsAt && (flNow - flHsAt) <= 0.25f)
+					iFlags |= DMG_HEADSHOT;
+			}
+
+			Vector vecHit = pMob.Center();
+			vecHit.z += (pMob.pev.maxs.z - pMob.pev.mins.z) * 0.25f;
+			SendDamagePop(pAttacker, vecHit, iDmg, iFlags);
+		}
+	}
+
+	// 2. 3D Overhead Monster HP Bar (sent to attacker & nearby active SDIV players; client interpolates at 144Hz)
+	if(g_bAutoMobHp)
+	{
+		int iMobIdx = pMob.entindex();
+		int iHp = int(flPostHp + 0.5f);
+		int iMax = int(flMaxHp + 0.5f);
+		if(iMax < iHp) iMax = iHp;
+		Vector vecHead = pMob.pev.origin;
+		vecHead.z += pMob.pev.maxs.z + 8.0f;
+		string szName = ResolveMonsterDisplayName(pMob);
+		bool bMachine = (pMob.Classify() == CLASS_MACHINE);
+		bool bBoss = (flMaxHp >= 1200.0f);
+
+		for(int i = 1; i <= g_Engine.maxClients; ++i)
+		{
+			CBasePlayer@ pViewer = g_PlayerFuncs.FindPlayerByIndex(i);
+			if(pViewer is null || !IsActive(pViewer))
+				continue;
+			if(pViewer !is pAttacker && (pViewer.pev.origin - pMob.pev.origin).Length() > 1600.0f)
+				continue;
+			int iFlags = MOB_HOSTILE;
+			if(pViewer.IRelationship(pMob) < R_NO) iFlags |= MOB_ALLY;
+			if(bBoss) iFlags |= MOB_BOSS;
+			if(bMachine) iFlags |= MOB_MACHINE;
+			SendMobHp(pViewer, iMobIdx, vecHead, iHp, iMax, iFlags, szName);
+		}
+	}
+
+	return HOOK_CONTINUE;
+}
+
+HookReturnCode OnAutoMonsterKilled(CBaseMonster@ pMob, CBaseEntity@ pAttacker, int iGib)
+{
+	if(!g_bAutoMobHp || pMob is null || pMob.IsPlayer())
+		return HOOK_CONTINUE;
+	int iMobIdx = pMob.entindex();
+	for(int i = 1; i <= g_Engine.maxClients; ++i)
+	{
+		CBasePlayer@ pViewer = g_PlayerFuncs.FindPlayerByIndex(i);
+		if(pViewer !is null && IsActive(pViewer))
+			ClearMobHp(pViewer, iMobIdx);
+	}
+	return HOOK_CONTINUE;
 }
 
 // ============================== Public Bridge Emitters ==============================
@@ -228,7 +441,7 @@ void SendDamagePop(CBasePlayer@ pPlayer, const Vector&in vecPos, int iDmg, int i
 	SendRaw(pPlayer, szMsg, false);
 }
 
-// 2. Overhead 3D Monster Health Bar (call on hit or ~0.5s tick; client smoothly tracks live entity pos)
+// 2. Overhead 3D Monster Health Bar (call on hit or ~0.5s tick; client smoothly tracks live entity pos at 144Hz)
 void SendMobHp(CBasePlayer@ pPlayer, int iEntIndex, const Vector&in vecHeadPos,
                int iHp, int iMaxHp, int iFlags = MOB_HOSTILE, const string&in szName = "")
 {
@@ -246,101 +459,7 @@ void ClearMobHp(CBasePlayer@ pPlayer, int iEntIndex)
 	SendRaw(pPlayer, "MOBHP|" + iEntIndex + "|0,0,0|0|1|0|", false);
 }
 
-// 3. Top-Center Boss Health Bar (iIndex: 0..2, iTotal: 1..3) & Top-3 DPS Ranking
-void SendBoss(CBasePlayer@ pPlayer, int iIndex, int iTotal,
-              const string&in szAffix, const string&in szName, int iHp, int iMaxHp)
-{
-	if(!IsActive(pPlayer)) return;
-	string szMsg = "BOSS|" + iIndex + "|" + iTotal
-		+ "|" + TruncateUtf8(Sanitize(szAffix), 42)
-		+ "|" + TruncateUtf8(Sanitize(szName), 48)
-		+ "|" + iHp + "|" + (iMaxHp > 0 ? iMaxHp : 1);
-	SendRaw(pPlayer, szMsg, false);
-}
-
-// szPackedRanks format: "PlayerA:4820;PlayerB:2190;PlayerC:1040"
-void SendBossRank(CBasePlayer@ pPlayer, const string&in szPackedRanks)
-{
-	if(!IsActive(pPlayer)) return;
-	SendRaw(pPlayer, "BRANK|" + TruncateUtf8(szPackedRanks, MAX_PAYLOAD - 6), false);
-}
-
-void ClearBoss(CBasePlayer@ pPlayer)
-{
-	if(!IsActive(pPlayer)) return;
-	SendRaw(pPlayer, "BOSSCLR", true);
-}
-
-// 4. Multi-Target Hit Feedback Bars (iIndex: 0..4, iTotal: 1..5)
-void SendHit(CBasePlayer@ pPlayer, int iIndex, int iTotal, int iFlags,
-             const string&in szAffix, const string&in szName,
-             int iHp, int iMaxHp, int iLastDmg, const string&in szExtra = "")
-{
-	if(!IsActive(pPlayer)) return;
-	string szMsg = "HIT|" + iIndex + "|" + iTotal + "|" + iFlags
-		+ "|" + TruncateUtf8(Sanitize(szAffix), 30)
-		+ "|" + TruncateUtf8(Sanitize(szName), 36)
-		+ "|" + iHp + "|" + (iMaxHp > 0 ? iMaxHp : 1) + "|" + iLastDmg
-		+ "|" + TruncateUtf8(Sanitize(szExtra), 28);
-	SendRaw(pPlayer, szMsg, false);
-}
-
-void ClearHit(CBasePlayer@ pPlayer)
-{
-	if(!IsActive(pPlayer)) return;
-	SendRaw(pPlayer, "HITCLR", true);
-}
-
-// 5. XP / Prestige / Killstreak / Combat Feed / Buff Badges
-void SendXp(CBasePlayer@ pPlayer, int iPrestige, int iLevel, int iXp, int iXpNeed,
-            int iDeltaXp, int iLeveledUp, const string&in szMultBadge = "")
-{
-	if(!IsActive(pPlayer)) return;
-	string szMsg = "XP|" + iPrestige + "|" + iLevel + "|" + iXp + "|" + (iXpNeed > 0 ? iXpNeed : 1)
-		+ "|" + iDeltaXp + "|" + iLeveledUp + "|" + TruncateUtf8(Sanitize(szMultBadge), 48);
-	SendRaw(pPlayer, szMsg, (iDeltaXp > 0 || iLeveledUp > 0));
-}
-
-void SendStreak(CBasePlayer@ pPlayer, int iCount, int iTier, const string&in szTierName,
-                float flRemainSec, float flMaxSec, int iAddPt, float flMult, bool bFlash = false)
-{
-	if(!IsActive(pPlayer)) return;
-	string szMsg = "STK|" + iCount + "|" + iTier + "|" + TruncateUtf8(Sanitize(szTierName), 24)
-		+ "|" + formatFloat(flRemainSec, "", 0, 2)
-		+ "|" + formatFloat(flMaxSec, "", 0, 2)
-		+ "|" + iAddPt
-		+ "|" + formatFloat(flMult, "", 0, 2)
-		+ "|" + (bFlash ? 1 : 0);
-	SendRaw(pPlayer, szMsg, false);
-}
-
-void SendKill(CBasePlayer@ pPlayer, int iSeq, const string&in szMob, const string&in szTags, int iPts)
-{
-	if(!IsActive(pPlayer)) return;
-	string szMsg = "KILL|" + iSeq + "|" + TruncateUtf8(Sanitize(szMob), 44)
-		+ "|" + TruncateUtf8(Sanitize(szTags), 48) + "|" + iPts;
-	SendRaw(pPlayer, szMsg, false);
-}
-
-void SendSummary(CBasePlayer@ pPlayer, int iKills, int iBase, float flMult,
-                 float flScore, int iTotalXp, float flDurSec)
-{
-	if(!IsActive(pPlayer)) return;
-	string szMsg = "SUM|" + iKills + "|" + iBase
-		+ "|" + formatFloat(flMult, "", 0, 2)
-		+ "|" + formatFloat(flScore, "", 0, 1)
-		+ "|" + iTotalXp
-		+ "|" + formatFloat(flDurSec, "", 0, 1);
-	SendRaw(pPlayer, szMsg, false);
-}
-
-void SendAction(CBasePlayer@ pPlayer, const string&in szKind, const string&in szText)
-{
-	if(!IsActive(pPlayer)) return;
-	string szMsg = "ACT|" + TruncateUtf8(Sanitize(szKind), 12) + "|" + TruncateUtf8(Sanitize(szText), 120);
-	SendRaw(pPlayer, szMsg, false);
-}
-
+// 3. Main-HUD Docked Status Buff Badges
 // szPackedBuffs format: "R:16:Gravity;D:-1:Speed" (R=blue/rune, D=orange/buff, -1=permanent; "" clears)
 void SendBuffs(CBasePlayer@ pPlayer, const string&in szPackedBuffs)
 {
@@ -348,7 +467,7 @@ void SendBuffs(CBasePlayer@ pPlayer, const string&in szPackedBuffs)
 	SendRaw(pPlayer, "BUFF|" + TruncateUtf8(szPackedBuffs, MAX_PAYLOAD - 5), szPackedBuffs.IsEmpty());
 }
 
-// 6. Weapon Gear Card & Accurate Reload Ring Duration
+// 4. Accurate Weapon Clip & Reload Ring Duration
 void SendWeaponMeta(CBasePlayer@ pPlayer, int iMaxClip, float flReloadSec)
 {
 	if(!IsActive(pPlayer)) return;
@@ -361,33 +480,7 @@ void SendReload(CBasePlayer@ pPlayer, float flDurSec, int iMaxClip, bool bIsShel
 	SendRaw(pPlayer, "RLD|" + formatFloat(flDurSec, "", 0, 2) + "|" + iMaxClip + "|" + (bIsShell ? 1 : 0), false);
 }
 
-void SendWeaponSpec(CBasePlayer@ pPlayer, const string&in szRawName, const string&in szCategory,
-                    const string&in szDmg, int iRpm, int iClip, int iRange,
-                    float flReloadSec, float flDeploySec,
-                    const string&in szRecoilPair, const string&in szSpreadPair, int iAttCount = 0)
-{
-	if(!IsActive(pPlayer)) return;
-	string szMsg = "WPNSPEC|" + TruncateUtf8(Sanitize(szRawName), 36)
-		+ "|" + TruncateUtf8(Sanitize(szCategory), 20)
-		+ "|" + TruncateUtf8(Sanitize(szDmg), 16)
-		+ "|" + iRpm + "|" + iClip + "|" + iRange
-		+ "|" + formatFloat(flReloadSec, "", 0, 2)
-		+ "|" + formatFloat(flDeploySec, "", 0, 2)
-		+ "|" + TruncateUtf8(Sanitize(szRecoilPair), 16)
-		+ "|" + TruncateUtf8(Sanitize(szSpreadPair), 16)
-		+ "|" + iAttCount;
-	SendRaw(pPlayer, szMsg, false);
-}
-
-// szSemicolonList format: "Tactical Mag;12x Scope;Heavy Barrel"
-void SendWeaponAtts(CBasePlayer@ pPlayer, const string&in szSemicolonList)
-{
-	if(!IsActive(pPlayer)) return;
-	SendRaw(pPlayer, "WPNATT|" + TruncateUtf8(Sanitize(szSemicolonList), MAX_PAYLOAD - 7), false);
-}
-
-// 7. Generic Custom Frosted Tactical Card (left-side Division 2 card for ANY custom server mechanic!)
-// Use '\n' inside szText for multi-line content (auto-encoded to '~' and chunked safely).
+// 5. Generic Custom Frosted Tactical Card (fallback / firemode / emergency)
 void SendPanel(CBasePlayer@ pPlayer, const string&in szSlotId, int iChannel, float flDuration,
                int iR, int iG, int iB, const string&in szText)
 {
@@ -421,13 +514,226 @@ void ClearPanel(CBasePlayer@ pPlayer, const string&in szSlotId)
 	SendRaw(pPlayer, "PANELCLR|" + TruncateUtf8(Sanitize(szSlotId), 24), true);
 }
 
+// =========================================================================
+// 6. Open Bridge v2 Declarative Building-Block Widgets (Zero C++ Needed!)
+//    Server defines custom Division 2 panels in AngelScript; SvenDivision
+//    automatically renders them, adds Enable/Scale/Custom Options to Home,
+//    adds Free-Drag boxes, and saves preferences per server!
+// =========================================================================
+
+// szStyle: "frosted" | "minimal" | "banner" | "frameless" | "frameless_c"
+void WidgetDef(CBasePlayer@ pPlayer, const string&in szId, const string&in szStyle,
+               float flX, float flY, float flWidthDp, const string&in szAccentHex, const string&in szTitle)
+{
+	if(!IsActive(pPlayer) || szId.IsEmpty()) return;
+	string szMsg = "WDEF|" + TruncateUtf8(Sanitize(szId), 24)
+		+ "|" + TruncateUtf8(Sanitize(szStyle), 12)
+		+ "|" + formatFloat(flX, "", 0, 1)
+		+ "|" + formatFloat(flY, "", 0, 1)
+		+ "|" + formatFloat(flWidthDp, "", 0, 0)
+		+ "|" + TruncateUtf8(Sanitize(szAccentHex), 10)
+		+ "|" + TruncateUtf8(Sanitize(szTitle), 44);
+	SendRaw(pPlayer, szMsg, true);
+}
+
+// Sends a sandboxed HTML/RML+CSS template (up to 4096B, auto-chunked into WTPL / WTPL+).
+// Supports Flexbox, Division 2 utility classes (.u-row/.u-between/.u-bar/.u-fill/.u-pill/.u-dm/...),
+// {{key}} / {{key%}} / {{key:cur}} / {{key:max}} / {{cd:sec}} / {{cd:t%}} / {{wpn:wpn}} data bindings,
+// and zero-latency opt="<optKey>" / if="<key>" conditional visibility!
+void WidgetTemplate(CBasePlayer@ pPlayer, const string&in szId, const string&in szRml)
+{
+	if(!IsActive(pPlayer) || szId.IsEmpty() || szRml.IsEmpty()) return;
+	string szSafeId = TruncateUtf8(Sanitize(szId), 24);
+	string szClean = szRml;
+	szClean.Replace("|", "/");
+	szClean.Replace("\r", " ");
+	szClean.Replace("\n", " ");
+	szClean.Replace("\t", " ");
+	int iGuard = 0;
+	while(szClean.Find("  ") != String::INVALID_INDEX && iGuard < 16)
+	{
+		szClean.Replace("  ", " ");
+		++iGuard;
+	}
+	if(szClean.Length() > 4096) szClean = TruncateUtf8(szClean, 4096);
+
+	uint iOff = 0;
+	uint iTotal = szClean.Length();
+	bool bFirst = true;
+	while(iOff < iTotal)
+	{
+		string szHead = (bFirst ? "WTPL|" : "WTPL+|") + szSafeId + "|";
+		uint iCap = (MAX_PAYLOAD > szHead.Length()) ? (MAX_PAYLOAD - szHead.Length()) : 0;
+		if(iCap == 0) break;
+		uint iRem = iTotal - iOff;
+		string szTail = (iRem > iCap) ? szClean.SubString(iOff, iCap) : szClean.SubString(iOff, iRem);
+		if(iRem > iCap) szTail = TruncateUtf8(szTail, iCap);
+		if(szTail.IsEmpty()) break;
+		SendRaw(pPlayer, szHead + szTail, true);
+		iOff += szTail.Length();
+		bFirst = false;
+	}
+}
+
+void ClearTemplateCache()
+{
+	g_dicTplCache.deleteAll();
+}
+
+// Reads an external .html template from scripts/plugins/store/... (cached in RAM; strips BOM & HTML comments)
+string LoadTemplateFile(const string&in szPath, bool bForceReload = false)
+{
+	if(szPath.IsEmpty()) return "";
+	if(!bForceReload && g_dicTplCache.exists(szPath))
+		return string(g_dicTplCache[szPath]);
+
+	File@ pFile = g_FileSystem.OpenFile(szPath, OpenFile::READ);
+	if(pFile is null || !pFile.IsOpen()) return "";
+
+	string szRaw = "";
+	bool bFirstLine = true;
+	while(!pFile.EOFReached())
+	{
+		string szLine = "";
+		pFile.ReadLine(szLine);
+		if(bFirstLine)
+		{
+			bFirstLine = false;
+			if(szLine.Length() >= 3 && uint8(szLine[0]) == 0xEF && uint8(szLine[1]) == 0xBB && uint8(szLine[2]) == 0xBF)
+				szLine = (szLine.Length() > 3) ? szLine.SubString(3) : "";
+		}
+		if(!szLine.IsEmpty())
+		{
+			if(!szRaw.IsEmpty()) szRaw += " ";
+			szRaw += szLine;
+		}
+	}
+	pFile.Close();
+
+	int iCmtGuard = 0;
+	while(iCmtGuard < 32)
+	{
+		uint iStart = szRaw.Find("<!--");
+		if(iStart == String::INVALID_INDEX) break;
+		uint iEnd = szRaw.Find("-->", iStart + 4);
+		if(iEnd == String::INVALID_INDEX)
+		{
+			szRaw = (iStart > 0) ? szRaw.SubString(0, iStart) : "";
+			break;
+		}
+		string szLeft = (iStart > 0) ? szRaw.SubString(0, iStart) : "";
+		string szRight = (iEnd + 3 < szRaw.Length()) ? szRaw.SubString(iEnd + 3) : "";
+		szRaw = szLeft + " " + szRight;
+		++iCmtGuard;
+	}
+
+	szRaw.Replace("|", "/");
+	szRaw.Replace("\r", " ");
+	szRaw.Replace("\n", " ");
+	szRaw.Replace("\t", " ");
+	int iSpGuard = 0;
+	while(szRaw.Find("  ") != String::INVALID_INDEX && iSpGuard < 16)
+	{
+		szRaw.Replace("  ", " ");
+		++iSpGuard;
+	}
+	szRaw.Trim();
+	g_dicTplCache[szPath] = szRaw;
+	return szRaw;
+}
+
+bool WidgetTemplateFromFile(CBasePlayer@ pPlayer, const string&in szId, const string&in szPath, bool bForceReload = false)
+{
+	if(!IsActive(pPlayer) || szId.IsEmpty() || szPath.IsEmpty()) return false;
+	string szTpl = LoadTemplateFile(szPath, bForceReload);
+	if(szTpl.IsEmpty()) return false;
+	WidgetTemplate(pPlayer, szId, szTpl);
+	return true;
+}
+
+// szType: "hdr" | "text" | "bar" | "meter" | "wpnicon" | "grid" | "hero" | "feed" | "kv" | "pills" | "tagrow" | "row2" | "list" | "timer" | "sep"
+void WidgetBlock(CBasePlayer@ pPlayer, const string&in szId, const string&in szType,
+                 const string&in szKey, const string&in szLabel,
+                 const string&in szColorHex = "", const string&in szExtra = "")
+{
+	if(!IsActive(pPlayer) || szId.IsEmpty()) return;
+	string szMsg = "WBLK|" + TruncateUtf8(Sanitize(szId), 24)
+		+ "|" + TruncateUtf8(Sanitize(szType), 10)
+		+ "|" + TruncateUtf8(Sanitize(szKey), 20)
+		+ "|" + TruncateUtf8(Sanitize(szLabel, true), 48)
+		+ "|" + TruncateUtf8(Sanitize(szColorHex), 10)
+		+ "|" + TruncateUtf8(Sanitize(szExtra), 36);
+	SendRaw(pPlayer, szMsg, true);
+}
+
+// Declares a boolean player toggle in Home -> Server Bridge under this widget's card
+void WidgetOpt(CBasePlayer@ pPlayer, const string&in szId, const string&in szOptKey,
+               bool bDefault, const string&in szLabel)
+{
+	if(!IsActive(pPlayer) || szId.IsEmpty() || szOptKey.IsEmpty()) return;
+	string szMsg = "WOPT|" + TruncateUtf8(Sanitize(szId), 24)
+		+ "|" + TruncateUtf8(Sanitize(szOptKey), 20)
+		+ "|bool|" + (bDefault ? 1 : 0)
+		+ "|" + TruncateUtf8(Sanitize(szLabel), 48);
+	SendRaw(pPlayer, szMsg, true);
+}
+
+// Pushes live key=value data (flDurSec <= 0 means persistent until WidgetClear)
+void WidgetSet(CBasePlayer@ pPlayer, const string&in szId, float flDurSec, const array<string>&in aryKvPairs, bool bReliable = false)
+{
+	if(!IsActive(pPlayer) || szId.IsEmpty()) return;
+	string szSafeId = TruncateUtf8(Sanitize(szId), 24);
+	string szHead = "WSET|" + szSafeId + "|" + formatFloat(flDurSec, "", 0, 1);
+	string szContHead = "WSET+|" + szSafeId;
+	string szBuf = szHead;
+	bool bSentFirst = false;
+
+	for(uint i = 0; i < aryKvPairs.length(); ++i)
+	{
+		string szItem = aryKvPairs[i];
+		if(szItem.IsEmpty()) continue;
+		if(szBuf.Length() + 1 + szItem.Length() > MAX_PAYLOAD)
+		{
+			if(bSentFirst || szBuf.Length() > szHead.Length())
+			{
+				SendRaw(pPlayer, szBuf, bReliable);
+				bSentFirst = true;
+				szBuf = szContHead;
+			}
+			uint iCap = (MAX_PAYLOAD > szBuf.Length() + 1) ? (MAX_PAYLOAD - szBuf.Length() - 1) : 0;
+			if(szItem.Length() > iCap) szItem = TruncateUtf8(szItem, iCap);
+		}
+		if(!szItem.IsEmpty()) szBuf += "|" + szItem;
+	}
+	SendRaw(pPlayer, szBuf, bReliable);
+}
+
+void WidgetClear(CBasePlayer@ pPlayer, const string&in szId)
+{
+	if(!IsActive(pPlayer) || szId.IsEmpty()) return;
+	SendRaw(pPlayer, "WCLR|" + TruncateUtf8(Sanitize(szId), 24), true);
+}
+
 } // namespace SdivBridge
 
 // Global scheduler forwarders (required by Sven Co-op AngelScript string SetTimeout)
 void SdivBridgeProbeDelayed(EHandle hPlayer)
 {
 	CBasePlayer@ pPlayer = cast<CBasePlayer@>(hPlayer.GetEntity());
-	if(pPlayer !is null) SdivBridge::ProbePlayer(pPlayer);
+	if(pPlayer is null || !pPlayer.IsConnected()) return;
+	if(SdivBridge::IsActive(pPlayer))
+	{
+		SdivBridge::SendHello(pPlayer);
+		for(uint i = 0; i < SdivBridge::g_aryHandshakeCbs.length(); ++i)
+		{
+			if(SdivBridge::g_aryHandshakeCbs[i] !is null)
+				SdivBridge::g_aryHandshakeCbs[i](pPlayer);
+		}
+	}
+	else
+	{
+		SdivBridge::ProbePlayer(pPlayer);
+	}
 }
 
 void SdivBridgeProbeAll()

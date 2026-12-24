@@ -1,0 +1,1180 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>ProjectSvenDivision · Open Bridge 可视化 HTML/CSS 设计器</title>
+<style>
+  :root {
+    --bg: #080c12;
+    --panel: rgba(15, 21, 30, 0.96);
+    --card: rgba(20, 28, 39, 0.92);
+    --line: rgba(255, 255, 255, 0.11);
+    --orange: #ff8c1e;
+    --cyan: #4ce0ff;
+    --green: #5ce89a;
+    --red: #ff4c5c;
+    --gold: #ffd44d;
+    --text: #e6f0fa;
+    --muted: #8ea4bc;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: "Rajdhani", "Microsoft YaHei", "Segoe UI", sans-serif;
+    background: radial-gradient(circle at 20% 0%, #152233 0%, #070a0f 65%);
+    color: var(--text);
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  header {
+    height: 48px;
+    padding: 0 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: rgba(10, 14, 20, 0.96);
+    border-bottom: 1px solid var(--line);
+    flex-shrink: 0;
+    gap: 10px;
+  }
+  .brand { display: flex; align-items: center; gap: 9px; font-weight: 700; letter-spacing: 0.5px; white-space: nowrap; }
+  .brand-dm { width: 10px; height: 10px; background: var(--orange); transform: rotate(45deg); }
+  .brand small { color: var(--cyan); font-weight: 600; font-size: 12px; margin-left: 4px; }
+  .presets { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .presets span { color: var(--muted); font-size: 12px; }
+  button {
+    cursor: pointer;
+    border: 1px solid rgba(255,255,255,0.16);
+    background: rgba(255,255,255,0.06);
+    color: var(--text);
+    padding: 4px 9px;
+    font-size: 12px;
+    font-weight: 600;
+    font-family: inherit;
+    transition: all 0.14s ease;
+  }
+  button:hover { background: rgba(76,224,255,0.18); border-color: var(--cyan); color: #fff; }
+  button.primary { background: rgba(255,140,30,0.22); border-color: var(--orange); color: #ffd4a6; }
+  button.primary:hover { background: var(--orange); color: #090d12; }
+  button.ai-btn { background: rgba(76,224,255,0.16); border-color: var(--cyan); color: #ccf7ff; }
+  button.ai-btn:hover { background: var(--cyan); color: #081018; }
+  button.danger:hover { background: rgba(255,76,92,0.28); border-color: var(--red); }
+  button.active-tab { background: rgba(255,140,30,0.24); border-color: var(--orange); color: #fff; }
+
+  main {
+    flex: 1;
+    display: grid;
+    grid-template-columns: 400px 1fr 395px;
+    min-height: 0;
+  }
+  .col {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    border-right: 1px solid var(--line);
+    background: var(--panel);
+  }
+  .col:last-child { border-right: none; }
+  .col-hdr {
+    padding: 8px 12px;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--cyan);
+    border-bottom: 1px solid var(--line);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    background: rgba(255,255,255,0.02);
+    gap: 8px;
+  }
+  .left-tabs { display: flex; gap: 5px; }
+  .left-tabs button { padding: 3px 10px; font-size: 11.5px; }
+  .scroll { flex: 1; overflow-y: auto; padding: 10px 12px; }
+  .scroll::-webkit-scrollbar { width: 6px; }
+  .scroll::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.18); }
+
+  .sec {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-left: 2.5px solid var(--cyan);
+    padding: 9px 10px;
+    margin-bottom: 9px;
+  }
+  .sec.insp { border-left-color: var(--orange); }
+  .sec-t { font-size: 11.5px; font-weight: 700; color: #b8d2ec; margin-bottom: 7px; display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+  .grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
+  .field { display: flex; flex-direction: column; gap: 2.5px; margin-bottom: 6px; }
+  .field label { font-size: 11px; color: var(--muted); display: flex; justify-content: space-between; }
+  .field label span { color: var(--cyan); font-weight: 700; }
+  .field input, .field select, textarea {
+    background: rgba(6, 10, 15, 0.9);
+    border: 1px solid rgba(255,255,255,0.14);
+    color: #fff;
+    padding: 4px 7px;
+    font-size: 12px;
+    font-family: inherit;
+    outline: none;
+  }
+  .field input[type="range"] { padding: 0; accent-color: var(--orange); height: 18px; }
+  .field input[type="color"] { height: 26px; padding: 1px 2px; cursor: pointer; }
+  .field input:focus, .field select:focus, textarea:focus { border-color: var(--cyan); }
+  textarea#tpl-editor {
+    width: 100%;
+    height: 220px;
+    resize: vertical;
+    font-family: "Cascadia Code", Consolas, monospace;
+    font-size: 11.5px;
+    line-height: 1.48;
+    color: #d6ecff;
+    padding: 8px;
+  }
+  .snip-bar { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 7px; }
+  .snip-bar button { padding: 3px 7px; font-size: 11px; }
+  .atom-bar { display: flex; flex-wrap: wrap; gap: 3px; margin-bottom: 6px; }
+  .atom-bar button { padding: 2px 6px; font-size: 10.5px; font-family: "Cascadia Code", Consolas, monospace; color: #b6e6ff; }
+  .byte-pill { font-size: 11px; color: var(--green); font-weight: 700; }
+  .byte-pill.warn { color: var(--red); }
+  .insp-empty { font-size: 12px; color: var(--muted); line-height: 1.6; padding: 6px 2px; }
+  .insp-path { font-family: "Cascadia Code", Consolas, monospace; font-size: 11px; color: var(--orange); background: rgba(255,140,30,0.12); padding: 2px 6px; border: 1px solid rgba(255,140,30,0.4); }
+  .insp-acts { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 8px; }
+  .insp-acts button { padding: 2.5px 7px; font-size: 11px; }
+  .color-row { display: flex; gap: 4px; align-items: center; }
+  .color-row input[type="color"] { width: 32px; flex-shrink: 0; }
+  .color-row input[type="text"] { flex: 1; min-width: 0; }
+
+  /* Center 16:9 Stage */
+  .stage-col {
+    background: #06090e;
+    display: flex;
+    flex-direction: column;
+    padding: 12px 14px;
+    gap: 10px;
+    min-height: 0;
+  }
+  .stage-wrap { flex: 1; display: flex; align-items: center; justify-content: center; min-height: 0; }
+  .stage {
+    position: relative;
+    width: 100%;
+    max-width: 100%;
+    aspect-ratio: 16 / 9;
+    max-height: 100%;
+    background:
+      linear-gradient(135deg, rgba(22,38,56,0.55) 0%, rgba(10,16,24,0.82) 55%, rgba(28,22,18,0.65) 100%),
+      repeating-linear-gradient(0deg, rgba(255,255,255,0.03) 0 1px, transparent 1px 40px),
+      repeating-linear-gradient(90deg, rgba(255,255,255,0.03) 0 1px, transparent 1px 40px);
+    border: 1px solid rgba(76, 224, 255, 0.35);
+    overflow: hidden;
+    user-select: none;
+  }
+  .ghost-hud {
+    position: absolute;
+    border: 1px dashed rgba(255,255,255,0.16);
+    color: rgba(255,255,255,0.28);
+    font-size: 11px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+  }
+
+  /* Live Preview Selection Outlines */
+  .wgt-anchor { position: absolute; z-index: 10; }
+  .wgt-drag-grip {
+    position: absolute;
+    left: 0;
+    top: -20px;
+    height: 18px;
+    padding: 0 7px;
+    background: rgba(12, 18, 28, 0.92);
+    border: 1px solid rgba(76, 224, 255, 0.55);
+    color: var(--cyan);
+    font-size: 10.5px;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    cursor: grab;
+    white-space: nowrap;
+  }
+  .wgt-drag-grip:active { cursor: grabbing; }
+  .wgt-anchor.dragging { outline: 1.5px dashed var(--cyan); outline-offset: 4px; }
+  [data-sdiv-id] { cursor: pointer; }
+  [data-sdiv-id]:hover { outline: 1px dashed rgba(76, 224, 255, 0.65); outline-offset: 1px; }
+  [data-sdiv-id].sdiv-selected { outline: 1.5px solid #FF8C1E !important; outline-offset: 1px; }
+
+  /* 1:1 Mirror of hud_overlay.rcss (.wgt-card + .u-* + RmlUi Atomic CSS Subset) */
+  .wgt-card { position: relative; overflow: hidden; max-width: 720px; max-height: 540px; }
+  .wgt-card.style-frosted { border: 1px solid rgba(255,255,255,0.23); border-left: 3px solid var(--cyan); background: rgba(12, 17, 24, 0.68); backdrop-filter: blur(8px); }
+  .wgt-card.style-frosted.align-right { border-left: 1px solid rgba(255,255,255,0.23); border-right: 3px solid var(--cyan); }
+  .wgt-card.style-minimal { background: rgba(8, 12, 18, 0.34); border-left: 2.5px solid var(--cyan); }
+  .wgt-card.style-banner { border-top: 1.5px solid rgba(255,255,255,0.42); border-bottom: 1.5px solid rgba(255,255,255,0.3); background: rgba(12, 17, 24, 0.72); backdrop-filter: blur(8px); }
+  .wgt-card.style-frameless, .wgt-card.style-frameless_c { background: transparent; border: none; }
+  .wgt-inner { padding: 8px 11px; }
+  .wgt-card.style-frameless .wgt-inner, .wgt-card.style-frameless_c .wgt-inner { padding: 2px 0; }
+
+  .u-row { display: flex; flex-direction: row; align-items: center; }
+  .u-between { display: flex; flex-direction: row; align-items: center; justify-content: space-between; }
+  .u-col { display: flex; flex-direction: column; }
+  .u-wrap { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; }
+  .u-grow { flex: 1; min-width: 0; }
+  .u-title { font-size: 14.5px; font-weight: 700; color: #F4F8FC; text-shadow: 1px 1px 1px rgba(0,0,0,0.92); }
+  .u-kicker { font-size: 10.5px; font-weight: 700; letter-spacing: 1.2px; color: #FF9C32; text-shadow: 1px 1px 1px rgba(0,0,0,0.88); }
+  .u-lbl { font-size: 12px; color: rgba(188,206,226,0.88); text-shadow: 1px 1px 1px rgba(0,0,0,0.85); }
+  .u-num { font-size: 15.5px; font-weight: 700; color: #FFFFFF; text-shadow: 1px 1px 1px rgba(0,0,0,0.92); }
+  .u-big { font-size: 26px; font-weight: 700; line-height: 26px; color: #FFFFFF; text-shadow: 1px 2px 2px rgba(0,0,0,0.94); }
+  .u-sm { font-size: 11.5px; line-height: 16px; color: rgba(212,226,240,0.9); text-shadow: 1px 1px 1px rgba(0,0,0,0.86); }
+  .u-muted { color: rgba(164,182,202,0.84); }
+  .u-dm { display: inline-block; width: 6.5px; height: 6.5px; margin-right: 7px; background-color: #FF8C1E; transform: rotate(45deg); flex-shrink: 0; }
+  .u-sep { display: block; width: 100%; height: 1px; margin: 5px 0; background-color: rgba(255,255,255,0.16); }
+  .u-glass { display: block; padding: 6px 8px; background-color: rgba(10,15,22,0.68); border: 1px solid rgba(255,255,255,0.14); }
+  .u-tile { display: flex; flex-direction: column; padding: 5px 8px; background-color: rgba(8,12,18,0.65); border: 1px solid rgba(255,255,255,0.13); }
+  .u-bar { display: block; position: relative; width: 100%; height: 5.5px; background-color: rgba(8,12,18,0.76); border: 1px solid rgba(255,255,255,0.16); overflow: hidden; }
+  .u-bar-lg { height: 8.5px; }
+  .u-bar-sm { height: 3.5px; }
+  .u-fill { display: block; position: absolute; left: 0; top: 0; height: 100%; background-color: #4CE0FF; }
+  .u-badge { display: inline-block; padding: 1.5px 6.5px; font-size: 11.5px; font-weight: 700; color: #FFFFFF; background-color: rgba(255,255,255,0.1); border: 1px solid rgba(255,255,255,0.33); }
+  .u-pill { display: inline-block; margin-right: 4.5px; margin-bottom: 3.5px; padding: 2px 7px; font-size: 11px; font-weight: 700; color: #C2F6FF; background-color: rgba(76,224,255,0.18); border: 1px solid rgba(76,224,255,0.66); }
+  .u-pill.u-orange { background-color: rgba(255,140,30,0.2); border-color: rgba(255,140,30,0.78); color: #FFD9AE; }
+  .u-pill.u-cyan   { background-color: rgba(76,224,255,0.18); border-color: rgba(76,224,255,0.66); color: #C2F6FF; }
+  .u-pill.u-green  { background-color: rgba(92,232,154,0.18); border-color: rgba(92,232,154,0.74); color: #C8FFE0; }
+  .u-pill.u-red    { background-color: rgba(255,76,92,0.22); border-color: rgba(255,76,92,0.82); color: #FFD0D5; }
+  .u-pill.u-gold   { background-color: rgba(255,198,66,0.2); border-color: rgba(255,198,66,0.78); color: #FFF0B8; }
+  .u-pill.u-gray   { background-color: rgba(160,178,198,0.16); border-color: rgba(160,178,198,0.61); color: #D8E4F0; }
+  .u-chip { display: inline-block; margin-right: 5px; margin-bottom: 3.5px; padding: 2.5px 8px; font-size: 11.5px; font-weight: 600; color: #EBF4FC; background-color: rgba(12,18,26,0.84); border-left: 2.5px solid #4CE0FF; }
+
+  /* Atomic CSS Subset Mirror */
+  .flex { display: flex; } .flex-row { display: flex; flex-direction: row; } .flex-col { display: flex; flex-direction: column; }
+  .flex-wrap { flex-wrap: wrap; } .flex-1 { flex: 1; min-width: 0; }
+  .items-center { align-items: center; } .items-start { align-items: flex-start; } .items-end { align-items: flex-end; }
+  .justify-between { justify-content: space-between; } .justify-center { justify-content: center; } .justify-end { justify-content: flex-end; }
+  .w-full { width: 100%; }
+  .p-0 { padding: 0; } .p-1 { padding: 4px; } .p-2 { padding: 8px; } .p-3 { padding: 12px; }
+  .px-1 { padding-left: 4px; padding-right: 4px; } .px-2 { padding-left: 8px; padding-right: 8px; }
+  .py-1 { padding-top: 4px; padding-bottom: 4px; } .py-2 { padding-top: 8px; padding-bottom: 8px; }
+  .mb-0 { margin-bottom: 0; } .mb-1 { margin-bottom: 4px; } .mb-2 { margin-bottom: 8px; } .mb-3 { margin-bottom: 12px; }
+  .mt-1 { margin-top: 4px; } .mt-2 { margin-top: 8px; } .mr-1 { margin-right: 4px; } .mr-2 { margin-right: 8px; } .mr-3 { margin-right: 12px; }
+  .text-xs { font-size: 11px; } .text-sm { font-size: 12.5px; } .text-base { font-size: 14px; } .text-lg { font-size: 16.5px; } .text-xl { font-size: 20px; } .text-2xl { font-size: 26px; }
+  .font-semibold { font-weight: 600; } .font-bold { font-weight: 700; }
+  .text-left { text-align: left; } .text-center { text-align: center; } .text-right { text-align: right; }
+  .text-white { color: #FFFFFF; } .text-muted { color: rgba(168,186,206,0.86); } .text-orange { color: #FF8C1E; }
+  .text-cyan { color: #4CE0FF; } .text-green { color: #5CE89A; } .text-red { color: #FF5860; } .text-gold { color: #FFD44D; }
+  .bg-dark { background-color: rgba(8,12,18,0.7); } .bg-glass { background-color: rgba(14,21,31,0.78); }
+  .bg-orange { background-color: rgba(255,140,30,0.22); } .bg-cyan { background-color: rgba(76,224,255,0.19); }
+  .bg-green { background-color: rgba(92,232,154,0.19); } .bg-red { background-color: rgba(255,76,92,0.23); } .bg-gold { background-color: rgba(255,212,77,0.2); }
+  .border { border: 1px solid rgba(255,255,255,0.16); } .border-l-2 { border-left: 2px solid #4CE0FF; } .border-l-3 { border-left: 3px solid #FF8C1E; }
+  .border-orange { border-color: #FF8C1E; } .border-cyan { border-color: #4CE0FF; } .border-green { border-color: #5CE89A; } .border-red { border-color: #FF5860; } .border-gold { border-color: #FFD44D; }
+  .rounded { border-radius: 3px; } .rounded-md { border-radius: 6px; } .rounded-full { border-radius: 99px; }
+  .wpn-ph { font-size: 10px; color: var(--muted); border: 1px dashed rgba(255,255,255,0.28); padding: 4px 8px; text-align: center; }
+
+  .home-sim {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-left: 2.5px solid var(--orange);
+    padding: 8px 11px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+    font-size: 12px;
+  }
+  .home-sim label { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; color: #d6e6f5; }
+
+  pre {
+    flex: 1;
+    margin: 0;
+    padding: 11px 13px;
+    background: #060a10;
+    color: #cfe4ff;
+    font-family: "Cascadia Code", Consolas, monospace;
+    font-size: 11.5px;
+    line-height: 1.48;
+    overflow: auto;
+    white-space: pre;
+  }
+  .code-bar { display: flex; gap: 5px; align-items: center; }
+  .toast {
+    position: fixed;
+    right: 20px;
+    bottom: 20px;
+    background: rgba(12, 18, 26, 0.96);
+    border: 1px solid var(--green);
+    border-left: 3px solid var(--green);
+    color: var(--green);
+    padding: 8px 14px;
+    font-size: 12px;
+    font-weight: 700;
+    opacity: 0;
+    transition: opacity 0.2s;
+    pointer-events: none;
+    z-index: 99;
+  }
+  .toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <span class="brand-dm"></span>
+    <span>SVENDIVISION VISUAL CSS STUDIO</span>
+    <small>点击画布元素所见即所得 · RmlUi 原子化 CSS</small>
+  </div>
+  <div class="presets">
+    <span>精选模板：</span>
+    <button onclick="loadPreset('skill')">职业技能</button>
+    <button onclick="loadPreset('directives')">突变政令</button>
+    <button onclick="loadPreset('rpg')">RPG 角色卡</button>
+    <button onclick="loadPreset('wpn')">武器装备卡</button>
+    <button onclick="loadPreset('wave')">波次生存</button>
+    <button onclick="loadPreset('banner')">活动横幅</button>
+  </div>
+</header>
+
+<main>
+  <!-- Left: 2-Tab Visual Inspector & Code/Vars -->
+  <section class="col">
+    <div class="col-hdr">
+      <div class="left-tabs">
+        <button id="tab-vis" class="active-tab" onclick="switchLeftTab('vis')">可视化属性</button>
+        <button id="tab-code" onclick="switchLeftTab('code')">代码 & 变量</button>
+      </div>
+      <span id="tpl-bytes" class="byte-pill">0 / 4096 B</span>
+    </div>
+
+    <!-- Tab 1: Visual Inspector + Quick Add + Outer Container -->
+    <div class="scroll" id="pane-vis">
+      <div class="sec insp">
+        <div class="sec-t">
+          <span>选中元素检查器（点画布任意块）</span>
+          <span id="insp-badge" class="insp-path">未选中</span>
+        </div>
+        <div id="insp-body"></div>
+      </div>
+
+      <div class="sec">
+        <div class="sec-t">一键插入全境组件</div>
+        <div class="snip-bar">
+          <button onclick="insertSnip('hdr')">+ 菱形标题</button>
+          <button onclick="insertSnip('bar')">+ 进度条</button>
+          <button onclick="insertSnip('cd')">+ 60fps 倒计时</button>
+          <button onclick="insertSnip('grid2')">+ 双列方格</button>
+          <button onclick="insertSnip('pills')">+ 彩色胶囊</button>
+          <button onclick="insertSnip('wpn')">+ 武器剪影</button>
+          <button onclick="insertSnip('sep')">+ 分隔线</button>
+        </div>
+      </div>
+
+      <div class="sec">
+        <div class="sec-t">外框容器设置（WDEF）</div>
+        <div class="grid2">
+          <div class="field"><label>面板 ID（英文）</label><input id="w-id" oninput="syncMeta()" /></div>
+          <div class="field"><label>Home 显示名</label><input id="w-title" oninput="syncMeta()" /></div>
+        </div>
+        <div class="grid2">
+          <div class="field">
+            <label>容器风格</label>
+            <select id="w-style" onchange="syncMeta()">
+              <option value="frosted">frosted (毛玻璃卡)</option>
+              <option value="minimal">minimal (极简暗底)</option>
+              <option value="banner">banner (居中横幅)</option>
+              <option value="frameless">frameless (无框悬浮)</option>
+              <option value="frameless_c">frameless_c (无框居中)</option>
+            </select>
+          </div>
+          <div class="field"><label>主题强调色</label><input id="w-accent" type="color" onchange="syncMeta()" /></div>
+        </div>
+        <div class="grid2">
+          <div class="field"><label>X%（拖顶条定位）</label><input id="w-x" type="number" step="0.5" min="0.5" max="99.5" oninput="syncMeta()" /></div>
+          <div class="field"><label>Y%（拖顶条定位）</label><input id="w-y" type="number" step="0.5" min="1" max="96" oninput="syncMeta()" /></div>
+        </div>
+        <div class="grid2">
+          <div class="field"><label>宽度 (140~720dp)</label><input id="w-w" type="number" step="8" min="140" max="720" oninput="syncMeta()" /></div>
+          <div class="field"><label>停留秒数 (0=常驻)</label><input id="w-dur" type="number" step="0.5" min="0" max="120" oninput="syncMeta()" /></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Tab 2: Raw HTML/CSS Code + Atomic Classes + Opts + Sample KVs -->
+    <div class="scroll" id="pane-code" style="display:none;">
+      <div class="sec">
+        <div class="sec-t"><span>HTML/RML + 原子化 CSS 源码</span><span style="font-size:10.5px;color:var(--muted);">双向实时同步</span></div>
+        <div class="atom-bar" title="点击向选中元素快速追加原子 CSS 类名">
+          <button onclick="toggleAtomClass('flex')">flex</button>
+          <button onclick="toggleAtomClass('flex-col')">flex-col</button>
+          <button onclick="toggleAtomClass('justify-between')">justify-between</button>
+          <button onclick="toggleAtomClass('items-center')">items-center</button>
+          <button onclick="toggleAtomClass('p-2')">p-2</button>
+          <button onclick="toggleAtomClass('mb-2')">mb-2</button>
+          <button onclick="toggleAtomClass('bg-glass')">bg-glass</button>
+          <button onclick="toggleAtomClass('border')">border</button>
+          <button onclick="toggleAtomClass('rounded')">rounded</button>
+          <button onclick="toggleAtomClass('text-orange')">text-orange</button>
+          <button onclick="toggleAtomClass('text-cyan')">text-cyan</button>
+          <button onclick="toggleAtomClass('text-green')">text-green</button>
+        </div>
+        <textarea id="tpl-editor" spellcheck="false" oninput="state.tpl=this.value;selIdx=-1;renderPreview();renderInspector();renderCode();"></textarea>
+      </div>
+
+      <div class="sec">
+        <div class="sec-t"><span>玩家可开关项（WOPT）</span><button onclick="addOpt()" style="padding:2px 7px;font-size:11px;">+ 添加</button></div>
+        <div id="opt-list"></div>
+      </div>
+
+      <div class="sec">
+        <div class="sec-t"><span>实时预览变量（WSET 样例）</span><button onclick="addKv()" style="padding:2px 7px;font-size:11px;">+ 添加</button></div>
+        <div id="kv-list"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Center: Interactive 16:9 Live Preview -->
+  <section class="stage-col">
+    <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--muted);">
+      <span>2. 16:9 全境画布（<strong style="color:var(--orange)">单击任意文字/条/块直接改样式</strong> · <strong style="color:var(--cyan)">拖顶部青条移动位置</strong>）</span>
+      <span id="pos-readout">X: 1.8% · Y: 42.0%</span>
+    </div>
+    <div class="stage-wrap">
+      <div class="stage" id="stage" onclick="if(event.target===this){selIdx=-1;renderPreview();renderInspector();}">
+        <div class="ghost-hud" style="left:1.5%;top:2%;width:14%;height:22%;">雷达小地图</div>
+        <div class="ghost-hud" style="left:29%;top:69%;width:21%;height:15%;">主战斗 HUD</div>
+        <div class="ghost-hud" style="left:1.8%;bottom:12%;width:24%;height:20%;">聊天框</div>
+        <div class="ghost-hud" style="right:1.8%;bottom:5%;width:15%;height:18%;">小队栏</div>
+        <div id="preview-mount"></div>
+      </div>
+    </div>
+    <div class="home-sim" id="home-sim"></div>
+  </section>
+
+  <!-- Right: Generated AngelScript Code -->
+  <section class="col">
+    <div class="col-hdr">
+      <span>3. AngelScript 代码 / AI 提示词</span>
+      <div class="code-bar">
+        <input id="ns-prefix" value="SdivBridge::" oninput="renderCode()" style="width:94px;background:#080d14;color:#fff;border:1px solid rgba(255,255,255,0.18);font-size:11px;padding:3px 6px;" />
+        <button class="ai-btn" onclick="copyAiPrompt()">AI 提示词</button>
+        <button class="primary" onclick="copyCode()">复制 .as</button>
+      </div>
+    </div>
+    <pre id="code-out"></pre>
+  </section>
+</main>
+
+<div class="toast" id="toast">已复制到剪贴板</div>
+
+<script>
+let state = null;
+let selIdx = -1;
+const optPreview = {};
+
+const SNIPPETS = {
+  hdr: `<div class='u-between mb-1'>\n  <div class='u-row'><span class='u-dm' style='background-color:{{_accent}};'></span><span class='u-title'>{{title}}</span></div>\n  <span class='u-badge' style='border-color:{{_accent}};'>{{lvl}}</span>\n</div>`,
+  bar: `<div class='mb-2'>\n  <div class='u-between mb-1'><span class='u-lbl'>能量进度</span><span class='u-num'>{{energy:cur}}/{{energy:max}}</span></div>\n  <div class='u-bar u-bar-lg'><div class='u-fill' style='width:{{energy%}};background-color:{{_accent}};'></div></div>\n</div>`,
+  cd: `<div opt='show_cd' class='mb-2'>\n  <div class='u-between mb-1'><span class='u-lbl'>技能冷却</span><span class='u-num text-orange'>{{cd:sec}}</span></div>\n  <div class='u-bar u-bar-sm'><div class='u-fill' style='width:{{cd:t%}};background-color:#FF8C1E;'></div></div>\n</div>`,
+  grid2: `<div class='u-row mb-1'>\n  <div class='u-tile flex-1 mr-1 rounded'><span class='u-lbl'>累计治疗</span><span class='u-num text-green'>{{heals}}</span></div>\n  <div class='u-tile flex-1 rounded'><span class='u-lbl'>充能效率</span><span class='u-num text-cyan'>{{eff}}</span></div>\n</div>`,
+  pills: `<div class='u-wrap'>\n  <span class='u-pill u-green rounded'>{{buff1}}</span>\n  <span class='u-pill u-cyan rounded'>{{buff2}}</span>\n</div>`,
+  wpn: `<div class='u-glass u-row justify-center mr-2' style='width:96dp;height:42dp;'>\n  <img src='{{wpn:wpn}}' style='max-width:86dp;max-height:34dp;image-color:#F4F8FC;' />\n</div>`,
+  sep: `<div class='u-sep'></div>`
+};
+
+const PRESETS = {
+  skill: {
+    id: 'my_skill', title: '职业技能监控', style: 'frosted', accent: '#4ce0ff',
+    x: 1.8, y: 42.0, width: 276, dur: 0,
+    opts: [
+      { key: 'show_cd', def: true, label: '显示技能冷却条' },
+      { key: 'show_stats', def: true, label: '显示战斗统计' }
+    ],
+    kvs: [
+      { k: 'title', v: '医疗兵 · 圣光' }, { k: 'lvl', v: 'LV.5' },
+      { k: 'energy', v: '78/100' }, { k: 'cd', v: '8.5/12.0' },
+      { k: 'heals', v: '14,280' }, { k: 'eff', v: '135%' },
+      { k: 'buff1', v: '治疗+30%' }, { k: 'buff2', v: '护盾激活' }
+    ],
+    tpl: `<div class='u-between mb-2'>
+  <div class='u-row'><span class='u-dm' style='background-color:{{_accent}};'></span><span class='u-title'>{{title}}</span></div>
+  <span class='u-badge' style='border-color:{{_accent}};'>{{lvl}}</span>
+</div>
+<div class='u-between mb-1'><span class='u-lbl'>SHD 能量</span><span class='u-num'>{{energy:cur}}/{{energy:max}}</span></div>
+<div class='u-bar u-bar-lg mb-2'><div class='u-fill' style='width:{{energy%}};background-color:{{_accent}};'></div></div>
+<div opt='show_cd' class='mb-2'>
+  <div class='u-between mb-1'><span class='u-lbl'>圣光冷却</span><span class='u-num text-orange'>{{cd:sec}}</span></div>
+  <div class='u-bar u-bar-sm'><div class='u-fill' style='width:{{cd:t%}};background-color:#FF8C1E;'></div></div>
+</div>
+<div opt='show_stats' class='u-row mb-1'>
+  <div class='u-tile flex-1 mr-1'><span class='u-lbl'>累计治疗</span><span class='u-num text-green'>{{heals}}</span></div>
+  <div class='u-tile flex-1'><span class='u-lbl'>充能效率</span><span class='u-num text-cyan'>{{eff}}</span></div>
+</div>
+<div class='u-wrap'>
+  <span if='buff1' class='u-pill u-green'>{{buff1}}</span>
+  <span if='buff2' class='u-pill u-cyan'>{{buff2}}</span>
+</div>`
+  },
+  directives: {
+    id: 'srv_directives', title: '本局突变政令', style: 'frosted', accent: '#ff8c1e',
+    x: 1.8, y: 28.0, width: 344, dur: 5,
+    opts: [{ key: 'show_desc', def: true, label: '显示政令效果说明' }],
+    kvs: [
+      { k: 'cnt', v: '3 项' },
+      { k: 't1', v: '反弹护甲' }, { k: 'd1', v: '高护甲时消耗护甲反弹伤害' },
+      { k: 't2', v: '愤怒者' }, { k: 'd2', v: '击杀敌人为周围敌人回血' },
+      { k: 't3', v: '失血状态' }, { k: 'd3', v: '每 3 秒掉 1 HP，移动掉 2 HP' }
+    ],
+    tpl: `<div class='u-between mb-2'>
+  <div class='u-row'><span class='u-dm' style='background-color:{{_accent}};'></span><span class='u-title'>突变政令</span></div>
+  <span class='u-badge' style='border-color:{{_accent}};'>{{cnt}}</span>
+</div>
+<div class='u-row mb-1'><span class='u-pill u-green mb-0'>{{t1}}</span><span opt='show_desc' class='u-sm'>{{d1}}</span></div>
+<div class='u-row mb-1'><span class='u-pill u-red mb-0'>{{t2}}</span><span opt='show_desc' class='u-sm'>{{d2}}</span></div>
+<div class='u-row'><span class='u-pill u-red mb-0'>{{t3}}</span><span opt='show_desc' class='u-sm'>{{d3}}</span></div>`
+  },
+  rpg: {
+    id: 'rpg_card', title: 'RPG 角色面板', style: 'frosted', accent: '#ffd44d',
+    x: 98.2, y: 20.0, width: 296, dur: 0,
+    opts: [{ key: 'show_attrs', def: true, label: '显示三维属性' }],
+    kvs: [
+      { k: 'cls', v: '突击手 · 狂战士' }, { k: 'lv', v: 'LV.38' },
+      { k: 'xp', v: '740/1000' }, { k: 'str', v: '42' }, { k: 'agi', v: '29' }, { k: 'vit', v: '56' },
+      { k: 'gold', v: '$ 18,450' }
+    ],
+    tpl: `<div class='u-between mb-1'>
+  <div class='u-row'><span class='u-dm' style='background-color:{{_accent}};'></span><span class='u-title'>{{cls}}</span></div>
+  <span class='u-badge text-gold' style='border-color:{{_accent}};'>{{lv}}</span>
+</div>
+<div class='u-between mb-1'><span class='text-xs text-muted'>经验进度</span><span class='text-xs'>{{xp:cur}} / {{xp:max}} ({{xp%}})</span></div>
+<div class='u-bar u-bar-sm mb-2'><div class='u-fill' style='width:{{xp%}};background-color:{{_accent}};'></div></div>
+<div opt='show_attrs' class='u-row mb-2'>
+  <div class='u-tile flex-1 mr-1'><span class='text-xs text-muted'>力量</span><span class='u-num text-red'>{{str}}</span></div>
+  <div class='u-tile flex-1 mr-1'><span class='text-xs text-muted'>敏捷</span><span class='u-num text-cyan'>{{agi}}</span></div>
+  <div class='u-tile flex-1'><span class='text-xs text-muted'>体质</span><span class='u-num text-green'>{{vit}}</span></div>
+</div>
+<div class='u-between'><span class='u-lbl'>战术资金</span><span class='u-num text-gold'>{{gold}}</span></div>`
+  },
+  wpn: {
+    id: 'srv_wpn', title: '武器装备属性卡', style: 'frosted', accent: '#ff8c1e',
+    x: 98.2, y: 44.0, width: 396, dur: 4.5,
+    opts: [{ key: 'show_mods', def: true, label: '显示武器配件' }],
+    kvs: [
+      { k: 'wpn', v: 'weapon_m16' }, { k: 'name', v: 'M4A1 战术型' }, { k: 'cat', v: 'Rifle' },
+      { k: 'dmg', v: '38' }, { k: 'rpm', v: '750' }, { k: 'clip', v: '30' }, { k: 'rld', v: '1.95s' },
+      { k: 'mod1', v: '制退器' }, { k: 'mod2', v: '扩容弹匣' }, { k: 'mod3', v: '激光指示' }
+    ],
+    tpl: `<div class='u-row mb-2'>
+  <div class='u-glass u-row justify-center mr-2' style='width:96dp;height:44dp;flex-shrink:0;'>
+    <img src='{{wpn:wpn}}' style='max-width:86dp;max-height:34dp;image-color:#F4F8FC;' />
+  </div>
+  <div class='u-col flex-1'>
+    <div class='u-between'><span class='u-title'>{{name}}</span><span class='u-lbl font-bold' style='color:{{_accent}};'>{{cat}}</span></div>
+    <div class='u-row mt-1'>
+      <div class='u-col mr-3'><span class='text-xs text-muted'>伤害</span><span class='u-num' style='color:{{_accent}};'>{{dmg}}</span></div>
+      <div class='u-col mr-3'><span class='text-xs text-muted'>射速</span><span class='u-num'>{{rpm}}</span></div>
+      <div class='u-col mr-3'><span class='text-xs text-muted'>弹夹</span><span class='u-num'>{{clip}}</span></div>
+      <div class='u-col'><span class='text-xs text-muted'>换弹</span><span class='u-num'>{{rld}}</span></div>
+    </div>
+  </div>
+</div>
+<div opt='show_mods' if='mod1' class='u-wrap'>
+  <span class='u-chip' style='border-left-color:{{_accent}};'>{{mod1}}</span>
+  <span if='mod2' class='u-chip' style='border-left-color:{{_accent}};'>{{mod2}}</span>
+  <span if='mod3' class='u-chip' style='border-left-color:{{_accent}};'>{{mod3}}</span>
+</div>`
+  },
+  wave: {
+    id: 'survival_wave', title: '波次生存监控', style: 'frosted', accent: '#5ce89a',
+    x: 98.2, y: 26.0, width: 268, dur: 0,
+    opts: [{ key: 'show_evac', def: true, label: '显示空投倒计时' }],
+    kvs: [
+      { k: 'wave', v: 'WAVE 4 / 10' }, { k: 'prog', v: '18/24' },
+      { k: 'alive', v: '6' }, { k: 'evac', v: '24.0/45.0' }
+    ],
+    tpl: `<div class='u-between mb-1'>
+  <div class='u-row'><span class='u-dm' style='background-color:{{_accent}};'></span><span class='u-title'>波次防线</span></div>
+  <span class='u-badge' style='border-color:{{_accent}};'>{{wave}}</span>
+</div>
+<div class='u-between mb-1'><span class='u-lbl'>清剿进度</span><span class='u-num'>{{prog:cur}} / {{prog:max}}</span></div>
+<div class='u-bar mb-2'><div class='u-fill' style='width:{{prog%}};background-color:{{_accent}};'></div></div>
+<div class='u-between mb-1'><span class='u-lbl'>剩余目标</span><span class='u-num text-red'>{{alive}}</span></div>
+<div opt='show_evac'>
+  <div class='u-between mb-1'><span class='u-lbl'>下波空投</span><span class='u-num text-cyan'>{{evac:sec}}</span></div>
+  <div class='u-bar u-bar-sm'><div class='u-fill' style='width:{{evac:t%}};background-color:#4CE0FF;'></div></div>
+</div>`
+  },
+  banner: {
+    id: 'srv_event', title: '全服活动公告横幅', style: 'banner', accent: '#ffd44d',
+    x: 50.0, y: 12.0, width: 440, dur: 5,
+    opts: [],
+    kvs: [
+      { k: 'kicker', v: 'SHD // SPECIAL EVENT' },
+      { k: 'headline', v: '双倍经验狂欢已激活' },
+      { k: 'sub', v: '接下来 10 分钟所有击杀与任务奖励翻倍' }
+    ],
+    tpl: `<div class='u-col items-center p-1'>
+  <span class='u-kicker' style='color:{{_accent}};'>{{kicker}}</span>
+  <span class='u-big mt-1 mb-1'>{{headline}}</span>
+  <span class='u-sm'>{{sub}}</span>
+</div>`
+  }
+};
+
+function escHtml(s) { return String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+function escAs(s) { return String(s || '').replace(/\\/g,'\\\\').replace(/"/g,'\\"').replace(/\|/g,'/'); }
+
+function switchLeftTab(tab) {
+  document.getElementById('pane-vis').style.display = tab === 'vis' ? 'block' : 'none';
+  document.getElementById('pane-code').style.display = tab === 'code' ? 'block' : 'none';
+  document.getElementById('tab-vis').className = tab === 'vis' ? 'active-tab' : '';
+  document.getElementById('tab-code').className = tab === 'code' ? 'active-tab' : '';
+}
+
+function loadPreset(name) {
+  state = JSON.parse(JSON.stringify(PRESETS[name]));
+  selIdx = -1;
+  state.opts.forEach(o => { optPreview[o.key] = o.def; });
+  document.getElementById('w-id').value = state.id;
+  document.getElementById('w-title').value = state.title;
+  document.getElementById('w-style').value = state.style;
+  document.getElementById('w-accent').value = state.accent;
+  document.getElementById('w-x').value = state.x;
+  document.getElementById('w-y').value = state.y;
+  document.getElementById('w-w').value = state.width;
+  document.getElementById('w-dur').value = state.dur;
+  document.getElementById('tpl-editor').value = state.tpl;
+  renderAll();
+}
+
+function syncMeta() {
+  state.id = document.getElementById('w-id').value.replace(/[^a-zA-Z0-9_-]/g, '') || 'my_widget';
+  state.title = document.getElementById('w-title').value || state.id;
+  state.style = document.getElementById('w-style').value;
+  state.accent = document.getElementById('w-accent').value;
+  state.x = Math.max(0.5, Math.min(99.5, parseFloat(document.getElementById('w-x').value) || 2));
+  state.y = Math.max(1, Math.min(96, parseFloat(document.getElementById('w-y').value) || 30));
+  state.width = Math.max(140, Math.min(720, parseFloat(document.getElementById('w-w').value) || 276));
+  state.dur = Math.max(0, parseFloat(document.getElementById('w-dur').value) || 0);
+  renderPreview(); renderCode();
+}
+
+// Parse template DOM into an indexed array of real elements (1:1 index mapping with preview!)
+function parseTplDom() {
+  const root = document.createElement('div');
+  root.innerHTML = state.tpl;
+  const elems = Array.from(root.querySelectorAll('*'));
+  return { root, elems };
+}
+
+function serializeDom(node, depth = 0) {
+  const pad = '  '.repeat(depth);
+  let out = '';
+  for (const child of node.childNodes) {
+    if (child.nodeType === 3) {
+      const t = child.textContent;
+      if (t.trim()) out += t.trim();
+    } else if (child.nodeType === 1) {
+      const tag = child.tagName.toLowerCase();
+      let attrs = '';
+      for (const a of child.attributes) {
+        if (a.name === 'data-sdiv-id') continue;
+        attrs += ` ${a.name}='${a.value.replace(/'/g, '"')}'`;
+      }
+      if (tag === 'img' || tag === 'br') {
+        out += `${depth > 0 ? '\n' + pad : ''}<${tag}${attrs} />`;
+      } else {
+        const hasElemChildren = Array.from(child.childNodes).some(n => n.nodeType === 1);
+        if (!hasElemChildren) {
+          out += `${out ? '\n' + pad : pad}<${tag}${attrs}>${child.textContent.trim()}</${tag}>`;
+        } else {
+          out += `${out ? '\n' + pad : pad}<${tag}${attrs}>`;
+          out += serializeDom(child, depth + 1);
+          out += `\n${pad}</${tag}>`;
+        }
+      }
+    }
+  }
+  return out;
+}
+
+function commitDom(root, rebuildInspector = true) {
+  state.tpl = serializeDom(root, 0).trim();
+  document.getElementById('tpl-editor').value = state.tpl;
+  renderPreview();
+  if (rebuildInspector) renderInspector();
+  renderCode();
+}
+
+function parseStyleMap(str) {
+  const m = {};
+  String(str || '').split(';').forEach(pair => {
+    const c = pair.indexOf(':');
+    if (c > 0) m[pair.slice(0, c).trim().toLowerCase()] = pair.slice(c + 1).trim();
+  });
+  return m;
+}
+
+function stringifyStyleMap(m) {
+  return Object.entries(m).filter(([,v]) => v !== '' && v !== null && v !== undefined).map(([k,v]) => `${k}:${v}`).join(';') + (Object.keys(m).length ? ';' : '');
+}
+
+function mutateSelected(fn, rebuildInspector = true) {
+  const { root, elems } = parseTplDom();
+  if (selIdx < 0 || selIdx >= elems.length) return;
+  const el = elems[selIdx];
+  fn(el, root);
+  const nextElems = Array.from(root.querySelectorAll('*'));
+  selIdx = nextElems.indexOf(el);
+  commitDom(root, rebuildInspector);
+}
+
+function setSelStyle(prop, val, rebuildInspector = false, readoutId = '', syncInputId = '') {
+  mutateSelected(el => {
+    const sm = parseStyleMap(el.getAttribute('style'));
+    if (val === '' || val === null) delete sm[prop];
+    else sm[prop] = val;
+    const s = stringifyStyleMap(sm);
+    if (s) el.setAttribute('style', s); else el.removeAttribute('style');
+  }, rebuildInspector);
+  if (readoutId) {
+    const r = document.getElementById(readoutId);
+    if (r) r.textContent = val || (prop === 'font-size' ? '继承' : '0');
+  }
+  if (syncInputId) {
+    const inp = document.getElementById(syncInputId);
+    if (inp && document.activeElement !== inp) inp.value = val || '';
+  }
+}
+
+function toggleAtomClass(cls) {
+  if (selIdx < 0) { showToast('请先在中间画布点击选中一个元素'); return; }
+  mutateSelected(el => {
+    const parts = (el.getAttribute('class') || '').split(/\s+/).filter(Boolean);
+    const i = parts.indexOf(cls);
+    if (i >= 0) parts.splice(i, 1); else parts.push(cls);
+    if (parts.length) el.setAttribute('class', parts.join(' ')); else el.removeAttribute('class');
+  });
+}
+
+function selectParent() {
+  const { root, elems } = parseTplDom();
+  if (selIdx < 0 || selIdx >= elems.length) return;
+  const p = elems[selIdx].parentElement;
+  if (p && p !== root) {
+    selIdx = elems.indexOf(p);
+    renderPreview(); renderInspector();
+  }
+}
+
+function moveSelected(dir) {
+  mutateSelected(el => {
+    const p = el.parentElement;
+    if (!p) return;
+    if (dir < 0 && el.previousElementSibling) p.insertBefore(el, el.previousElementSibling);
+    else if (dir > 0 && el.nextElementSibling) p.insertBefore(el.nextElementSibling, el);
+  });
+}
+
+function dupSelected() {
+  mutateSelected(el => {
+    if (!el.parentElement) return;
+    const clone = el.cloneNode(true);
+    el.parentElement.insertBefore(clone, el.nextSibling);
+  });
+}
+
+function delSelected() {
+  const { root, elems } = parseTplDom();
+  if (selIdx < 0 || selIdx >= elems.length) return;
+  elems[selIdx].remove();
+  selIdx = -1;
+  commitDom(root);
+}
+
+function parseDpVal(val, fallback) {
+  const m = String(val || '').match(/^(-?\d+(?:\.\d+)?)/);
+  return m ? parseFloat(m[1]) : fallback;
+}
+
+function renderInspector() {
+  const badge = document.getElementById('insp-badge');
+  const body = document.getElementById('insp-body');
+  const { elems } = parseTplDom();
+  if (selIdx < 0 || selIdx >= elems.length) {
+    badge.textContent = '未选中';
+    body.innerHTML = `<div class="insp-empty">在中间 16:9 画布中 <strong style="color:var(--orange)">直接单击任意文字、进度条、方格或胶囊</strong>，即可在这里用滑条和调色盘实时自定义它的字号、颜色、背景、边框、圆角、边距与条件开关，所见即所得！</div>`;
+    return;
+  }
+  const el = elems[selIdx];
+  const tag = el.tagName.toLowerCase();
+  const cls = el.getAttribute('class') || '';
+  const sm = parseStyleMap(el.getAttribute('style'));
+  const hasElemChildren = Array.from(el.childNodes).some(n => n.nodeType === 1);
+  const curText = !hasElemChildren ? el.textContent.trim() : '';
+  const curFs = parseDpVal(sm['font-size'], 13);
+  const curPad = parseDpVal(sm['padding'], 0);
+  const curMb = parseDpVal(sm['margin-bottom'], 0);
+  const curMr = parseDpVal(sm['margin-right'], 0);
+  const curRad = parseDpVal(sm['border-radius'], 0);
+  const curCol = (sm['color'] || '#FFFFFF').startsWith('#') ? sm['color'] : '#FFFFFF';
+  const curBg = (sm['background-color'] || '#0C121A').startsWith('#') ? sm['background-color'] : '#0C121A';
+  const curOpt = el.getAttribute('opt') || el.getAttribute('data-opt') || '';
+  const curIf = el.getAttribute('if') || el.getAttribute('data-if') || '';
+
+  badge.textContent = `<${tag}>` + (cls ? '.' + cls.split(/\s+/)[0] : '');
+
+  const optOptions = `<option value="">始终显示</option>` +
+    state.opts.map(o => `<option value="${escHtml(o.key)}" ${curOpt===o.key?'selected':''}>Home 开关: ${escHtml(o.key)}</option>`).join('');
+
+  body.innerHTML = `
+    <div class="insp-acts">
+      <button onclick="selectParent()">↖ 选父容器</button>
+      <button onclick="moveSelected(-1)">↑ 上移</button>
+      <button onclick="moveSelected(1)">↓ 下移</button>
+      <button onclick="dupSelected()">⧉ 复制</button>
+      <button class="danger" onclick="delSelected()">✕ 删除</button>
+    </div>
+
+    ${!hasElemChildren && tag !== 'img' && tag !== 'br' ? `
+    <div class="field">
+      <label>文本 / 变量（可用 {{变量}}）</label>
+      <input value="${escHtml(curText)}" oninput="mutateSelected(e => { e.textContent = this.value; }, false)" />
+    </div>` : ''}
+
+    <div class="field">
+      <label>CSS 类名（.u-* 与原子化类）</label>
+      <input value="${escHtml(cls)}" placeholder="如 u-title text-orange mb-1 rounded" oninput="const v=this.value.trim(); mutateSelected(e => { if(v) e.setAttribute('class', v); else e.removeAttribute('class'); }, false); document.getElementById('insp-badge').textContent='<${tag}>'+(v?'.'+v.split(/\\s+/)[0]:'');" />
+    </div>
+
+    <div class="grid2">
+      <div class="field">
+        <label>字号 <span id="ro-fs">${sm['font-size'] || '继承'}</span></label>
+        <input type="range" min="9" max="34" step="0.5" value="${curFs}" oninput="setSelStyle('font-size', this.value + 'dp', false, 'ro-fs')" />
+      </div>
+      <div class="field">
+        <label>字重</label>
+        <select onchange="setSelStyle('font-weight', this.value, false)">
+          <option value="" ${!sm['font-weight']?'selected':''}>默认</option>
+          <option value="400" ${sm['font-weight']==='400'?'selected':''}>常规 (400)</option>
+          <option value="600" ${sm['font-weight']==='600'?'selected':''}>半粗 (600)</option>
+          <option value="700" ${sm['font-weight']==='700'?'selected':''}>加粗 (700)</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="grid2">
+      <div class="field">
+        <label>文字颜色</label>
+        <div class="color-row">
+          <input id="pick-col" type="color" value="${curCol}" oninput="setSelStyle('color', this.value, false, '', 'txt-col')" />
+          <input id="txt-col" type="text" value="${escHtml(sm['color'] || '')}" placeholder="如 #FF8C1E" oninput="setSelStyle('color', this.value.trim(), false)" />
+        </div>
+      </div>
+      <div class="field">
+        <label>背景颜色</label>
+        <div class="color-row">
+          <input id="pick-bg" type="color" value="${curBg}" oninput="setSelStyle('background-color', this.value, false, '', 'txt-bg')" />
+          <input id="txt-bg" type="text" value="${escHtml(sm['background-color'] || '')}" placeholder="rgba(...) 或 #hex" oninput="setSelStyle('background-color', this.value.trim(), false)" />
+        </div>
+      </div>
+    </div>
+
+    <div class="grid2">
+      <div class="field">
+        <label>内边距 padding <span id="ro-pad">${sm['padding'] || '0'}</span></label>
+        <input type="range" min="0" max="20" step="1" value="${curPad}" oninput="setSelStyle('padding', this.value==='0'?'':this.value+'dp', false, 'ro-pad')" />
+      </div>
+      <div class="field">
+        <label>圆角 radius <span id="ro-rad">${sm['border-radius'] || '0'}</span></label>
+        <input type="range" min="0" max="20" step="1" value="${curRad}" oninput="setSelStyle('border-radius', this.value==='0'?'':this.value+'dp', false, 'ro-rad')" />
+      </div>
+    </div>
+
+    <div class="grid2">
+      <div class="field">
+        <label>下边距 mb <span id="ro-mb">${sm['margin-bottom'] || '0'}</span></label>
+        <input type="range" min="0" max="20" step="1" value="${curMb}" oninput="setSelStyle('margin-bottom', this.value==='0'?'':this.value+'dp', false, 'ro-mb')" />
+      </div>
+      <div class="field">
+        <label>右边距 mr <span id="ro-mr">${sm['margin-right'] || '0'}</span></label>
+        <input type="range" min="0" max="24" step="1" value="${curMr}" oninput="setSelStyle('margin-right', this.value==='0'?'':this.value+'dp', false, 'ro-mr')" />
+      </div>
+    </div>
+
+    <div class="grid2">
+      <div class="field">
+        <label>绑定 Home 开关 (opt)</label>
+        <select onchange="mutateSelected(e => { if(this.value) e.setAttribute('opt', this.value); else e.removeAttribute('opt'); }, false)">${optOptions}</select>
+      </div>
+      <div class="field">
+        <label>条件显隐变量 (if)</label>
+        <input value="${escHtml(curIf)}" placeholder="如 buff1 或 !dead" oninput="mutateSelected(e => { if(this.value.trim()) e.setAttribute('if', this.value.trim()); else e.removeAttribute('if'); }, false)" />
+      </div>
+    </div>
+  `;
+}
+
+function insertSnip(key) {
+  const snip = SNIPPETS[key] || '';
+  state.tpl = (state.tpl.trim() ? state.tpl.trim() + '\n' : '') + snip;
+  document.getElementById('tpl-editor').value = state.tpl;
+  renderPreview(); renderInspector(); renderCode();
+}
+
+function addOpt() {
+  if (state.opts.length >= 8) { showToast('最多 8 个 WOPT 开关'); return; }
+  const k = 'opt_' + (state.opts.length + 1);
+  state.opts.push({ key: k, def: true, label: '显示扩展区' });
+  optPreview[k] = true;
+  renderAll();
+}
+function delOpt(i) { state.opts.splice(i, 1); renderAll(); }
+function addKv() { state.kvs.push({ k: 'var_' + (state.kvs.length + 1), v: '示例值' }); renderAll(); }
+function delKv(i) { state.kvs.splice(i, 1); renderAll(); }
+
+function renderLists() {
+  const optEl = document.getElementById('opt-list');
+  optEl.innerHTML = !state.opts.length
+    ? '<div style="font-size:11px;color:var(--muted);">暂无自定义开关（客户端仍自动附带显示开关、缩放滑条与自由拖拽）</div>'
+    : state.opts.map((o, i) => `
+      <div class="grid2" style="margin-bottom:5px;align-items:center;">
+        <input value="${escHtml(o.key)}" oninput="state.opts[${i}].key=this.value.replace(/[^a-zA-Z0-9_]/g,'');renderPreview();renderInspector();renderCode();" style="background:#070b11;border:1px solid rgba(255,255,255,0.14);color:#fff;padding:4px 6px;font-size:11.5px;" />
+        <div style="display:flex;gap:4px;">
+          <input value="${escHtml(o.label)}" oninput="state.opts[${i}].label=this.value;renderHomeSim();renderCode();" style="flex:1;background:#070b11;border:1px solid rgba(255,255,255,0.14);color:#fff;padding:4px 6px;font-size:11.5px;" />
+          <button class="danger" onclick="delOpt(${i})" style="padding:2px 6px;">×</button>
+        </div>
+      </div>`).join('');
+
+  const kvEl = document.getElementById('kv-list');
+  kvEl.innerHTML = state.kvs.map((kv, i) => `
+    <div class="grid2" style="margin-bottom:4px;align-items:center;">
+      <input value="${escHtml(kv.k)}" placeholder="变量名" oninput="state.kvs[${i}].k=this.value;renderPreview();renderCode();" style="background:#070b11;border:1px solid rgba(255,255,255,0.14);color:#7ce0ff;padding:4px 6px;font-size:11.5px;" />
+      <div style="display:flex;gap:4px;">
+        <input value="${escHtml(kv.v)}" placeholder="示例值" oninput="state.kvs[${i}].v=this.value;renderPreview();renderCode();" style="flex:1;background:#070b11;border:1px solid rgba(255,255,255,0.14);color:#fff;padding:4px 6px;font-size:11.5px;" />
+        <button class="danger" onclick="delKv(${i})" style="padding:2px 6px;">×</button>
+      </div>
+    </div>`).join('');
+}
+
+function renderHomeSim() {
+  const el = document.getElementById('home-sim');
+  let html = `<strong style="color:var(--orange)">Home → 服务端桥接 玩家卡片：</strong>`;
+  html += `<span style="color:var(--cyan)">[${escHtml(state.title)}]</span>`;
+  html += `<span style="color:var(--muted)">✓ 显示开关</span><span style="color:var(--muted)">✓ 缩放</span><span style="color:var(--muted)">✓ 自由拖拽</span>`;
+  state.opts.forEach(o => {
+    const chk = optPreview[o.key] !== false;
+    html += `<label><input type="checkbox" ${chk?'checked':''} onchange="optPreview['${escHtml(o.key)}']=this.checked;renderPreview();" />${escHtml(o.label)}</label>`;
+  });
+  el.innerHTML = html;
+}
+
+function evalTemplateHtml() {
+  const map = {};
+  state.kvs.forEach(kv => { map[kv.k] = kv.v; });
+  const resolveExpr = (expr) => {
+    const e = expr.trim();
+    if (e === '_accent') return state.accent;
+    if (e.endsWith('%')) {
+      const v = map[e.slice(0, -1)] || '';
+      const p = v.split('/');
+      const pct = p.length === 2 ? Math.max(0, Math.min(100, (parseFloat(p[0])||0)*100/Math.max(0.001, parseFloat(p[1])||100))) : Math.max(0, Math.min(100, parseFloat(v)||0));
+      return pct.toFixed(1) + '%';
+    }
+    const col = e.indexOf(':');
+    if (col > 0) {
+      const k = e.slice(0, col), fn = e.slice(col + 1).toLowerCase(), v = map[k] || '';
+      const p = v.split('/');
+      if (fn === 'cur') return p[0] || v;
+      if (fn === 'max') return p[1] || '100';
+      if (fn === 'pct' || fn === 't%') {
+        const pct = p.length === 2 ? Math.max(0, Math.min(100, (parseFloat(p[0])||0)*100/Math.max(0.001, parseFloat(p[1])||100))) : Math.max(0, Math.min(100, parseFloat(v)||0));
+        return pct.toFixed(1) + '%';
+      }
+      if (fn === 'sec') { const r = parseFloat(p[0]) || 0; return r <= 0.05 ? '就绪' : r.toFixed(1) + 's'; }
+      if (fn === 'wpn') return '$wpn_icon:' + v;
+    }
+    return map[e] !== undefined ? map[e] : '';
+  };
+
+  // Tag every original element with its deterministic index BEFORE filtering so clicks map 1:1 to raw DOM!
+  const { root, elems } = parseTplDom();
+  elems.forEach((el, idx) => { el.setAttribute('data-sdiv-id', String(idx)); });
+
+  let html = root.innerHTML.replace(/\{\{([^}]+)\}\}/g, (_, ex) => escHtml(resolveExpr(ex)));
+  html = html.replace(/(\d+(?:\.\d+)?)dp\b/g, '$1px');
+
+  const wrap = document.createElement('div');
+  wrap.innerHTML = html;
+  wrap.querySelectorAll('script,style,link,iframe,object,input,button').forEach(el => el.remove());
+  wrap.querySelectorAll('[opt],[data-opt]').forEach(el => {
+    const k = (el.getAttribute('opt') || el.getAttribute('data-opt') || '').trim();
+    if (k && optPreview[k] === false) el.remove();
+  });
+  wrap.querySelectorAll('[if],[data-if]').forEach(el => {
+    let k = (el.getAttribute('if') || el.getAttribute('data-if') || '').trim();
+    let inv = false;
+    if (k.startsWith('!')) { inv = true; k = k.slice(1).trim(); }
+    const v = String(map[k] || '').trim();
+    const ok = v !== '' && v !== '0' && v.toLowerCase() !== 'false';
+    if (inv ? ok : !ok) el.remove();
+  });
+  wrap.querySelectorAll('img').forEach(img => {
+    const src = img.getAttribute('src') || '';
+    if (src.startsWith('$wpn_icon:')) {
+      const ph = document.createElement('div');
+      ph.className = 'wpn-ph';
+      ph.setAttribute('data-sdiv-id', img.getAttribute('data-sdiv-id') || '');
+      ph.textContent = '.spr ' + src.slice(10);
+      img.replaceWith(ph);
+    }
+  });
+  if (selIdx >= 0) {
+    const chosen = wrap.querySelector(`[data-sdiv-id="${selIdx}"]`);
+    if (chosen) chosen.classList.add('sdiv-selected');
+  }
+  return wrap.innerHTML;
+}
+
+function renderPreview() {
+  const cleanBytes = new Blob([state.tpl.replace(/\s+/g, ' ').trim()]).size;
+  const bp = document.getElementById('tpl-bytes');
+  bp.textContent = `${cleanBytes} / 4096 B`;
+  bp.className = cleanBytes > 4096 ? 'byte-pill warn' : 'byte-pill';
+
+  document.getElementById('pos-readout').textContent = `X: ${state.x.toFixed(1)}% · Y: ${state.y.toFixed(1)}% · 宽 ${state.width}dp`;
+  const mount = document.getElementById('preview-mount');
+  const isCentered = state.style === 'banner' || state.style === 'frameless_c';
+  const alignRight = !isCentered && state.x >= 50;
+  let posStyle = '';
+  if (isCentered) posStyle = `left:${state.x}%;top:${state.y}%;transform:translateX(-50%);`;
+  else if (alignRight) posStyle = `right:${Math.max(0, 100 - state.x)}%;top:${state.y}%;`;
+  else posStyle = `left:${state.x}%;top:${state.y}%;`;
+
+  const borderStyle = (state.style === 'frosted' || state.style === 'minimal')
+    ? (alignRight && state.style === 'frosted' ? `border-right-color:${state.accent};` : `border-left-color:${state.accent};`)
+    : '';
+  mount.innerHTML = `<div class="wgt-anchor" id="drag-card" style="${posStyle}width:${state.width}px;">
+    <div class="wgt-drag-grip" id="drag-grip">⋮⋮ 拖动位置 (${state.x.toFixed(1)}%, ${state.y.toFixed(1)}%)</div>
+    <div class="wgt-card style-${state.style} ${alignRight?'align-right':''}" style="${borderStyle}">
+      <div class="wgt-inner" id="wgt-canvas-inner">${evalTemplateHtml()}</div>
+    </div>
+  </div>`;
+  bindInteractions();
+}
+
+function bindInteractions() {
+  const card = document.getElementById('drag-card');
+  const grip = document.getElementById('drag-grip');
+  const inner = document.getElementById('wgt-canvas-inner');
+  const stage = document.getElementById('stage');
+  if (!card || !stage) return;
+
+  if (inner) {
+    inner.onclick = (e) => {
+      e.stopPropagation();
+      const target = e.target.closest('[data-sdiv-id]');
+      if (target) {
+        selIdx = parseInt(target.getAttribute('data-sdiv-id'), 10);
+        switchLeftTab('vis');
+        renderPreview();
+        renderInspector();
+      }
+    };
+  }
+
+  if (grip) {
+    grip.onmousedown = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      card.classList.add('dragging');
+      const sr = stage.getBoundingClientRect();
+      const cr = card.getBoundingClientRect();
+      const offX = e.clientX - cr.left, offY = e.clientY - cr.top;
+      const isCentered = state.style === 'banner' || state.style === 'frameless_c';
+      const onMove = (ev) => {
+        const leftPx = ev.clientX - sr.left - offX;
+        const topPx = ev.clientY - sr.top - offY;
+        let anchorX = leftPx;
+        if (isCentered) anchorX = leftPx + cr.width * 0.5;
+        else if ((leftPx + cr.width * 0.5) >= sr.width * 0.5) anchorX = leftPx + cr.width;
+        state.x = Math.max(0.5, Math.min(99.5, Math.round(anchorX * 1000 / sr.width) / 10));
+        state.y = Math.max(1.0, Math.min(96.0, Math.round(topPx * 1000 / sr.height) / 10));
+        document.getElementById('w-x').value = state.x;
+        document.getElementById('w-y').value = state.y;
+        renderPreview(); renderCode();
+      };
+      const onUp = () => {
+        window.removeEventListener('mousemove', onMove);
+        window.removeEventListener('mouseup', onUp);
+        const c = document.getElementById('drag-card');
+        if (c) c.classList.remove('dragging');
+      };
+      window.addEventListener('mousemove', onMove);
+      window.addEventListener('mouseup', onUp);
+    };
+  }
+}
+
+function renderCode() {
+  const ns = (document.getElementById('ns-prefix').value || 'SdivBridge::').trim();
+  const fnSuffix = state.id.replace(/[^a-zA-Z0-9_]/g, '_');
+  const tplLines = state.tpl.split('\n').map(l => l.trim()).filter(Boolean);
+  const lines = [];
+  lines.push(`// Generated by ProjectSvenDivision Visual CSS Studio (Open Bridge)`);
+  lines.push(`// 1. 在 PluginInit 注册: ${ns}RegisterOnHandshake(@RegisterWidget_${fnSuffix});`);
+  lines.push(`void RegisterWidget_${fnSuffix}( CBasePlayer@ pPlayer )`);
+  lines.push(`{`);
+  lines.push(`    if( pPlayer is null || !${ns}IsActive( pPlayer ) ) return;`);
+  lines.push(`    string szId = "${escAs(state.id)}";`);
+  lines.push(`    ${ns}WidgetDef( pPlayer, szId, "${state.style}", ${state.x.toFixed(1)}f, ${state.y.toFixed(1)}f, ${state.width}.0f, "${state.accent}", "${escAs(state.title)}" );`);
+  lines.push(`    ${ns}WidgetTemplate( pPlayer, szId,`);
+  tplLines.forEach((ln, i) => {
+    lines.push(`        "${escAs(ln)}"${i === tplLines.length - 1 ? '' : ' +'}`);
+  });
+  lines.push(`    );`);
+  for (const o of state.opts) {
+    lines.push(`    ${ns}WidgetOpt( pPlayer, szId, "${escAs(o.key)}", ${o.def ? 'true' : 'false'}, "${escAs(o.label)}" );`);
+  }
+  lines.push(`}`);
+  lines.push(``);
+  lines.push(`// 2. 数据更新时调用（轻量增量，支持 _accent=#RRGGBB 动态换色）`);
+  lines.push(`void UpdateWidget_${fnSuffix}( CBasePlayer@ pPlayer )`);
+  lines.push(`{`);
+  lines.push(`    if( pPlayer is null || !${ns}IsActive( pPlayer ) ) return;`);
+  lines.push(`    array<string> aryKv;`);
+  for (const kv of state.kvs) {
+    if (kv.k) lines.push(`    aryKv.insertLast( "${escAs(kv.k)}=${escAs(kv.v)}" );`);
+  }
+  lines.push(`    ${ns}WidgetSet( pPlayer, "${escAs(state.id)}", ${state.dur.toFixed(1)}f, aryKv );`);
+  lines.push(`}`);
+  lines.push(``);
+  lines.push(`// 3. 隐藏面板（0.35s 平滑淡出）: ${ns}WidgetClear( pPlayer, "${escAs(state.id)}" );`);
+  document.getElementById('code-out').textContent = lines.join('\n');
+}
+
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), 1800);
+}
+function copyCode() {
+  navigator.clipboard.writeText(document.getElementById('code-out').textContent).then(() => showToast('已复制 AngelScript 代码'));
+}
+function copyAiPrompt() {
+  const code = document.getElementById('code-out').textContent;
+  const prompt = [
+    `请依据 ProjectSvenDivision Open Bridge 规范（参考 AI_WIDGET_GUIDE.md 与 SvenDivisionBridge.as），`,
+    `将下面这个 HTML/CSS 模板面板接入我的 Sven Co-op AngelScript 插件，并替换示例数据为真实变量：`,
+    ``,
+    '```angelscript',
+    code,
+    '```',
+    ``,
+    `我的插件业务代码/需求如下：`
+  ].join('\n');
+  navigator.clipboard.writeText(prompt).then(() => showToast('已复制 AI 协作提示词'));
+}
+
+function renderAll() { renderLists(); renderHomeSim(); renderPreview(); renderInspector(); renderCode(); }
+loadPreset('skill');
+</script>
+</body>
+</html>

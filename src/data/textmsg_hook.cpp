@@ -487,4 +487,10 @@ void ResetTextMsgState() {
     SystemUiRouter::Instance().Reset();
 }
 
+void ResetTextMsgStateForInitHud() {
+    IsacRouter::Instance().Reset();
+    ServerBridge::Instance().ResetTransientForInitHud();
+    SystemUiRouter::Instance().Reset();
+}
+
 } // namespace sdiv

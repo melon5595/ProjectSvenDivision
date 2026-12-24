@@ -443,16 +443,22 @@ void ConfigMenu::HandleMouseWheel(float delta) {
     const float drawerEdgePx = (!drawerCollapsed_) ? (376.0f * lastUiDpi_) : -1.0f;
     const bool insideDrawer = (static_cast<float>(mouseX_) <= drawerEdgePx);
 
-    // In Free-Drag mode, hovering over any orange module box & scrolling scales THAT module live!
+    // In Free-Drag mode, hovering over any orange/cyan module box & scrolling scales THAT module live!
     if (dragMode_ && !insideDrawer) {
         for (auto it = dragTargets_.rbegin(); it != dragTargets_.rend(); ++it) {
-            if (it->cvarScale &&
+            if ((it->cvarScale || !it->widgetId.empty()) &&
                 mouseX_ >= it->xPx && mouseX_ <= (it->xPx + it->wPx) &&
                 mouseY_ >= it->yPx && mouseY_ <= (it->yPx + it->hPx)) {
                 float step = (delta < 0.0f) ? 0.05f : -0.05f;
-                float cur = g_engfuncs.pfnGetCvarFloat ? g_engfuncs.pfnGetCvarFloat(it->cvarScale) : 1.0f;
-                float next = std::clamp(std::round((cur + step) * 20.0f) / 20.0f, 0.60f, 1.55f);
-                SetCvarFloat(it->cvarScale, next);
+                if (!it->widgetId.empty()) {
+                    float cur = ServerBridge::Instance().GetWidgetScale(it->widgetId);
+                    float next = std::clamp(std::round((cur + step) * 20.0f) / 20.0f, 0.55f, 1.80f);
+                    ServerBridge::Instance().SetWidgetScale(it->widgetId, next);
+                } else {
+                    float cur = g_engfuncs.pfnGetCvarFloat ? g_engfuncs.pfnGetCvarFloat(it->cvarScale) : 1.0f;
+                    float next = std::clamp(std::round((cur + step) * 20.0f) / 20.0f, 0.60f, 1.55f);
+                    SetCvarFloat(it->cvarScale, next);
+                }
                 return;
             }
         }
@@ -492,7 +498,11 @@ void ConfigMenu::ApplySliderDragAtX(float mx) {
         val = std::round((rawVal - sliderDrag_.minV) / sliderDrag_.step) * sliderDrag_.step + sliderDrag_.minV;
     }
     val = std::clamp(val, sliderDrag_.minV, sliderDrag_.maxV);
-    SetCvarFloat(sliderDrag_.cvarName.c_str(), val);
+    if (sliderDrag_.cvarName.rfind("wgt_sc_", 0) == 0) {
+        ServerBridge::Instance().SetWidgetScale(sliderDrag_.cvarName.substr(7), val);
+    } else {
+        SetCvarFloat(sliderDrag_.cvarName.c_str(), val);
+    }
 
     // Update fill bar & numeric label directly in-place (zero DOM rebuild, zero scroll jump, 60fps!)
     if (doc_) {
@@ -577,14 +587,46 @@ void ConfigMenu::HandleAction(const std::string& act, Rml::Element* target, cons
         return;
     }
 
+    if (parts[0] == "wgttog" && parts.size() >= 2) {
+        const std::string& wid = parts[1];
+        auto& br = ServerBridge::Instance();
+        br.SetWidgetEnabled(wid, !br.IsWidgetEnabled(wid));
+        return;
+    }
+
+    if (parts[0] == "wgtopt" && parts.size() >= 3) {
+        const std::string& wid = parts[1];
+        const std::string& optKey = parts[2];
+        auto& br = ServerBridge::Instance();
+        bool defV = true;
+        if (const BridgeWidget* w = br.FindWidget(wid)) {
+            for (const auto& o : w->options) {
+                if (o.key == optKey) { defV = o.defaultVal; break; }
+            }
+        }
+        br.SetWidgetOpt(wid, optKey, !br.GetWidgetOpt(wid, optKey, defV));
+        return;
+    }
+
+    if (parts[0] == "wgtrst" && parts.size() >= 2) {
+        ServerBridge::Instance().ResetWidgetPos(parts[1]);
+        return;
+    }
+
     if (parts[0] == "adj" && parts.size() >= 5) {
-        const char* name = parts[1].c_str();
+        const std::string& name = parts[1];
         float delta = static_cast<float>(std::atof(parts[2].c_str()));
         float minV = static_cast<float>(std::atof(parts[3].c_str()));
         float maxV = static_cast<float>(std::atof(parts[4].c_str()));
-        float cur = g_engfuncs.pfnGetCvarFloat ? g_engfuncs.pfnGetCvarFloat(name) : minV;
+        if (name.rfind("wgt_sc_", 0) == 0) {
+            std::string wid = name.substr(7);
+            float cur = ServerBridge::Instance().GetWidgetScale(wid);
+            ServerBridge::Instance().SetWidgetScale(wid, std::clamp(cur + delta, minV, maxV));
+            return;
+        }
+        float cur = g_engfuncs.pfnGetCvarFloat ? g_engfuncs.pfnGetCvarFloat(name.c_str()) : minV;
         float next = std::clamp(cur + delta, minV, maxV);
-        SetCvarFloat(name, next);
+        SetCvarFloat(name.c_str(), next);
         return;
     }
 
@@ -599,11 +641,6 @@ void ConfigMenu::HandleAction(const std::string& act, Rml::Element* target, cons
         sliderDrag_.trackWidth = target->GetClientWidth();
         float mx = ev.GetParameter<float>("mouse_x", static_cast<float>(mouseX_));
         ApplySliderDragAtX(mx);
-        return;
-    }
-
-    if (parts[0] == "hitpos") {
-        SetCvarFloat("sdiv_hit_pos", static_cast<float>(std::atoi(parts[1].c_str())));
         return;
     }
 
@@ -635,13 +672,9 @@ void ConfigMenu::HandleAction(const std::string& act, Rml::Element* target, cons
             if (dragMode_) showBridgeDrag_ = true;
         }
         else if (cmd == "isac") TriggerSampleIsac();
-        else if (cmd == "boss") { TriggerSampleBoss(); if (dragMode_) showBridgeDrag_ = true; }
-        else if (cmd == "xp") { TriggerSampleXp(); if (dragMode_) showBridgeDrag_ = true; }
-        else if (cmd == "lvl") { TriggerSampleLevelUp(); if (dragMode_) showBridgeDrag_ = true; }
         else if (cmd == "hitmark") GetHudState().TriggerHitmarker(true, true, false);
-        else if (cmd == "hit") { TriggerSampleHit(); GetHudState().TriggerHitmarker(true, true, false); if (dragMode_) showBridgeDrag_ = true; }
-        else if (cmd == "wpn") TriggerSampleWeaponSpec();
         else if (cmd == "world") TriggerSampleWorldDmg();
+        else if (cmd == "widget") { TriggerSampleWidget(); if (dragMode_) showBridgeDrag_ = true; }
         else if (cmd == "notify") TriggerSampleNotify();
         else if (cmd == "center") TriggerSampleCenter();
         else if (cmd == "menu") TriggerSampleTextMenu();
@@ -702,68 +735,7 @@ void ConfigMenu::BuildDragTargets(int uiWidth, int uiHeight, float uiDpi) {
         dragTargets_.push_back(t);
     }
 
-    // Server-Bridge-Only Drag Targets (XP / Boss / HitFeedback):
-    // Auto-shown on bridge servers (respecting server HELLO capability flags), hidden by default on vanilla servers
-    // unless the user clicks [+ Bridge HUDs] on the drag toolbar!
     const auto& bridge = ServerBridge::Instance();
-    const bool bridgeOnline = bridge.IsConnected();
-    const bool allowXp   = showBridgeDrag_ && (!bridgeOnline || bridge.HasCap(BridgeCap_Xp));
-    const bool allowBoss = showBridgeDrag_ && (!bridgeOnline || bridge.HasCap(BridgeCap_Boss));
-    const bool allowHit  = showBridgeDrag_ && (!bridgeOnline || bridge.HasCap(BridgeCap_Hit));
-
-    // 3. Top-Right XP + Killstreak (Server Bridge)
-    if (allowXp) {
-        DragTarget t{};
-        t.id = "xp";
-        t.label = TrStr("drag.xp", "\xE7\xBB\x8F\xE9\xAA\x8C\xE4\xB8\x8E\xE8\xBF\x9E\xE6\x9D\x80 (XP)");
-        t.cvarX = "sdiv_xp_x";
-        t.cvarY = "sdiv_xp_y";
-        t.cvarScale = "sdiv_xp_scale";
-        t.curScale = GetXpScale();
-        t.wPx = 430.0f * t.curScale * uiDpi;
-        t.hPx = 140.0f * t.curScale * uiDpi;
-        t.xPx = GetXpXPercent() * 0.01f * w - t.wPx;
-        t.yPx = GetXpYPercent() * 0.01f * h;
-        t.anchorMode = 2; // right-top
-        t.isBridge = true;
-        dragTargets_.push_back(t);
-    }
-
-    // 4. Top-Center Boss Bar (Server Bridge)
-    if (allowBoss) {
-        DragTarget t{};
-        t.id = "boss";
-        t.label = TrStr("drag.boss", "Boss \xE8\xA1\x80\xE6\x9D\xA1");
-        t.cvarX = "sdiv_boss_x";
-        t.cvarY = "sdiv_boss_y";
-        t.cvarScale = "sdiv_boss_scale";
-        t.curScale = GetBossScale();
-        t.wPx = 640.0f * t.curScale * uiDpi;
-        t.hPx = 82.0f * t.curScale * uiDpi;
-        t.xPx = GetBossXPercent() * 0.01f * w - t.wPx * 0.5f;
-        t.yPx = GetBossYPercent() * 0.01f * h;
-        t.anchorMode = 1; // center-top
-        t.isBridge = true;
-        dragTargets_.push_back(t);
-    }
-
-    // 5. HitFeedback Target Bar (Server Bridge)
-    if (allowHit) {
-        DragTarget t{};
-        t.id = "hit";
-        t.label = TrStr("drag.hit", "\xE5\x91\xBD\xE4\xB8\xAD\xE5\x8F\x8D\xE9\xA6\x88 (Hit)");
-        t.cvarX = "sdiv_hit_x";
-        t.cvarY = "sdiv_hit_y";
-        t.cvarScale = "sdiv_hit_scale";
-        t.curScale = GetHitScale();
-        t.wPx = 280.0f * t.curScale * uiDpi;
-        t.hPx = 56.0f * t.curScale * uiDpi;
-        t.xPx = GetHitXPercent() * 0.01f * w - t.wPx * 0.5f;
-        t.yPx = GetHitYPercent() * 0.01f * h;
-        t.anchorMode = 1; // center-top
-        t.isBridge = true;
-        dragTargets_.push_back(t);
-    }
 
     // 6. Bottom-Right Squad Roster
     {
@@ -923,6 +895,50 @@ void ConfigMenu::BuildDragTargets(int uiWidth, int uiHeight, float uiDpi) {
         t.anchorMode = 4; // left-bottom
         dragTargets_.push_back(t);
     }
+
+    // 15+. Dynamic Open Bridge v2 Server-Built Widgets (auto-added to drag mode!)
+    if (showBridgeDrag_) {
+        for (const auto& bw : bridge.GetWidgets()) {
+            if (!bridge.IsWidgetEnabled(bw.id)) continue;
+            DragTarget t{};
+            t.id = "wgt_" + bw.id;
+            t.widgetId = bw.id;
+            t.label = bw.title;
+            t.curScale = bridge.GetWidgetScale(bw.id) * GetEffectiveOverlayScale();
+            const float wx = bridge.GetWidgetX(bw.id);
+            const float wy = bridge.GetWidgetY(bw.id);
+            float estH = (bw.style == "frameless" || bw.style == "frameless_c") ? 8.0f : 24.0f;
+            for (const auto& blk : bw.blocks) {
+                if (blk.type == WidgetBlockType::WpnIcon) estH += 64.0f;
+                else if (blk.type == WidgetBlockType::Bar && blk.styleArg == "hero") estH += 34.0f;
+                else if (blk.type == WidgetBlockType::Bar && blk.styleArg == "hairline") estH += 56.0f;
+                else if (blk.type == WidgetBlockType::Text && blk.styleArg == "banner") estH += 82.0f;
+                else if (blk.type == WidgetBlockType::Text && blk.styleArg == "summary") estH += 0.0f;
+                else if (blk.type == WidgetBlockType::Hero) estH += 68.0f;
+                else if (blk.type == WidgetBlockType::Feed) estH += 18.0f;
+                else if (blk.type == WidgetBlockType::Meter) estH += 32.0f;
+                else if (blk.type == WidgetBlockType::Pills) estH += 30.0f;
+                else if (blk.type == WidgetBlockType::Divider) estH += 10.0f;
+                else estH += 24.0f;
+            }
+            estH = (std::max)(estH, 52.0f);
+            t.wPx = bw.widthDp * t.curScale * uiDpi;
+            t.hPx = estH * t.curScale * uiDpi;
+            if (bw.style == "banner" || bw.style == "frameless_c") {
+                t.xPx = wx * 0.01f * w - t.wPx * 0.5f;
+                t.anchorMode = 1; // center-top
+            } else if (wx >= 50.0f) {
+                t.xPx = wx * 0.01f * w - t.wPx;
+                t.anchorMode = 2; // right-top
+            } else {
+                t.xPx = wx * 0.01f * w;
+                t.anchorMode = 0; // left-top
+            }
+            t.yPx = wy * 0.01f * h;
+            t.isBridge = true;
+            dragTargets_.push_back(t);
+        }
+    }
 }
 
 void ConfigMenu::UpdateAndSync(int viewportWidth, int viewportHeight, int uiWidth, int uiHeight) {
@@ -936,10 +952,31 @@ void ConfigMenu::UpdateAndSync(int viewportWidth, int viewportHeight, int uiWidt
         if (drawerAnim_ > 0.0f) {
             drawerAnim_ = (std::max)(0.0f, drawerAnim_ - dt * 7.5f);
         }
-        if (!isOpen_ && drawerAnim_ <= 0.005f) {
-            if (doc_->IsVisible()) doc_->Hide();
-            return;
-        }
+    }
+
+    const bool wantToolbarVisible = isOpen_ && drawerCollapsed_;
+    if (wantToolbarVisible) {
+        toolbarAnim_ = (std::min)(1.0f, toolbarAnim_ + dt * 7.0f);
+    } else if (toolbarAnim_ > 0.0f) {
+        toolbarAnim_ = (std::max)(0.0f, toolbarAnim_ - dt * 8.5f);
+    }
+
+    if (!isOpen_ && drawerAnim_ <= 0.005f && toolbarAnim_ <= 0.005f) {
+        if (doc_->IsVisible()) doc_->Hide();
+        return;
+    }
+
+    // Smooth tab content fade + gentle rise (uses padding-top, NEVER transform, to keep glScissor clipping!)
+    if (tabAnim_ < 1.0f) {
+        tabAnim_ = (std::min)(1.0f, tabAnim_ + dt * 7.5f);
+    }
+    if (Rml::Element* scrollEl = doc_->GetElementById("menu-scroll")) {
+        const float tEase = EaseOutCubic(tabAnim_);
+        char tOp[20], tPad[24];
+        std::snprintf(tOp, sizeof(tOp), "%.2f", 0.15f + 0.85f * tEase);
+        std::snprintf(tPad, sizeof(tPad), "%.1fdp", (1.0f - tEase) * 8.0f);
+        scrollEl->SetProperty("opacity", tOp);
+        scrollEl->SetProperty("padding-top", tPad);
     }
 
     // Apply smooth cubic slide-in / slide-out using `left` (NOT `transform`!) so RmlUi keeps
@@ -954,7 +991,16 @@ void ConfigMenu::UpdateAndSync(int viewportWidth, int viewportHeight, int uiWidt
         drawerEl->SetProperty("opacity", opBuf);
     }
     if (Rml::Element* tbEl = doc_->GetElementById("drag-toolbar")) {
-        tbEl->SetClass("hidden", !(isOpen_ && drawerCollapsed_));
+        const bool showTb = (toolbarAnim_ > 0.01f);
+        tbEl->SetClass("hidden", !showTb);
+        if (showTb) {
+            const float tbEase = EaseOutCubic(toolbarAnim_);
+            char topBuf[24], tbOp[20];
+            std::snprintf(topBuf, sizeof(topBuf), "%.1fdp", -42.0f + tbEase * 56.0f);
+            std::snprintf(tbOp, sizeof(tbOp), "%.2f", tbEase);
+            tbEl->SetProperty("top", topBuf);
+            tbEl->SetProperty("opacity", tbOp);
+        }
     }
     if (Rml::Element* lblEl = doc_->GetElementById("dtb-label")) {
         const char* wantTxt = dragMode_
@@ -1058,10 +1104,11 @@ void ConfigMenu::UpdateAndSync(int viewportWidth, int viewportHeight, int uiWidt
 
                 float pctX = std::clamp(anchorX * 100.0f / static_cast<float>(uiWidth), 0.8f, 99.0f);
                 float pctY = std::clamp(anchorY * 100.0f / static_cast<float>(uiHeight), 0.8f, 98.0f);
-                SetCvarFloat(t.cvarX, pctX);
-                SetCvarFloat(t.cvarY, pctY);
-                if (t.id == "hit" && GetHitFeedbackPosMode() != 3) {
-                    SetCvarFloat("sdiv_hit_pos", 3.0f);
+                if (!t.widgetId.empty()) {
+                    ServerBridge::Instance().SetWidgetPos(t.widgetId, pctX, pctY);
+                } else {
+                    SetCvarFloat(t.cvarX, pctX);
+                    SetCvarFloat(t.cvarY, pctY);
                 }
                 BuildDragTargets(uiWidth, uiHeight, lastUiDpi_);
                 break;
@@ -1310,6 +1357,7 @@ void ConfigMenu::SyncMenuDom(int /*viewportWidth*/, int /*viewportHeight*/, floa
             rml += MakeSliderRow("sdiv_wpn_cols", Tr("lbl.wpn_cols", "\xE6\xAF\x8F\xE8\xA1\x8C\xE5\x88\x97\xE6\x95\xB0"), static_cast<float>(GetWeaponSelectorCols()), 2.0f, 6.0f, 1.0f, Tr("fmt.cols", "%.0f \xE5\x88\x97"));
             rml += MakeSliderRow("sdiv_wpnsel_scale", Tr("lbl.wpnsel_scale", "\xE6\xAD\xA6\xE5\x99\xA8\xE9\x80\x89\xE6\x8B\xA9\xE6\xA0\x8F\xE7\xBC\xA9\xE6\x94\xBE"), g_engfuncs.pfnGetCvarFloat ? g_engfuncs.pfnGetCvarFloat("sdiv_wpnsel_scale") : 1.0f, 0.65f, 1.40f, 0.05f, "%.2fx");
             rml += MakeToggleRow("sdiv_wpn_card", Tr("lbl.wpn_card", "\xE5\x8E\x9F\xE7\x94\x9F\xE6\xAD\xA6\xE5\x99\xA8\xE8\xA3\x85\xE5\xA4\x87\xE5\x8D\xA1 (\xE5\x88\x87\xE6\x9E\xAA\xE6\x98\xBE\xE7\xA4\xBA\xE5\x89\xAA\xE5\xBD\xB1)"), IsWeaponCardEnabled());
+            rml += MakeSliderRow("sdiv_wpn_scale", Tr("lbl.wpn_scale", "\xE5\x8E\x9F\xE7\x94\x9F\xE6\xAD\xA6\xE5\x99\xA8\xE5\x8D\xA1\xE7\xBC\xA9\xE6\x94\xBE"), g_engfuncs.pfnGetCvarFloat ? g_engfuncs.pfnGetCvarFloat("sdiv_wpn_scale") : 1.0f, 0.65f, 1.50f, 0.05f, "%.2fx");
             rml += "</div>";
 
             // Card 6: 拾取提示 (Grouped together with Weapon Selector in 战斗 HUD!)
@@ -1660,16 +1708,17 @@ void ConfigMenu::SyncMenuDom(int /*viewportWidth*/, int /*viewportHeight*/, floa
             }
             rml += "</div>";
         } else {
-            // Tab 3 (Last tab): Open Server Bridge (generic protocol, dynamically shows connected server name!)
+            // Tab 3 (Last tab): Open Server Bridge
             const auto& bridge = ServerBridge::Instance();
             const bool bridgeConnected = bridge.IsConnected();
+
+            // Card 1 (Top): Server Bridge Protocol Status + Master Toggle
+            rml += "<div class=\"cfg-group\"><div class=\"cfg-group-hdr\">" +
+                   TrStr("grp.bridge_proto_only", "\xE6\x9C\x8D\xE5\x8A\xA1\xE7\xAB\xAF\xE6\xA1\xA5\xE6\x8E\xA5\xE5\x8D\x8F\xE8\xAE\xAE") + "</div>";
             if (bridgeConnected) {
                 std::string onlineText = TrStr("bridge.status.online", "\xE5\xB7\xB2\xE8\xBF\x9E\xE6\x8E\xA5\xE6\x9C\x8D\xE5\x8A\xA1\xE7\xAB\xAF\xE6\xA1\xA5\xE6\x8E\xA5");
                 if (!bridge.GetServerName().empty()) {
                     onlineText += " \xC2\xB7 " + bridge.GetServerName();
-                }
-                if (bridge.GetProtoVer() > 0) {
-                    onlineText += " (v" + std::to_string(bridge.GetProtoVer()) + ")";
                 }
                 rml += "<div class=\"np-status-banner online\"><span class=\"np-dot\"></span><span class=\"np-text\">" + onlineText + "</span></div>";
             } else {
@@ -1677,14 +1726,39 @@ void ConfigMenu::SyncMenuDom(int /*viewportWidth*/, int /*viewportHeight*/, floa
                        TrStr("bridge.status.offline", "\xE6\x9C\xAA\xE6\xA3\x80\xE6\xB5\x8B\xE5\x88\xB0\xE6\xA1\xA5\xE6\x8E\xA5\xE6\x9C\x8D\xE5\x8A\xA1\xE7\xAB\xAF (\xE6\x94\xAF\xE6\x8C\x81\xE4\xBB\xBB\xE6\x84\x8F\xE6\x8E\xA5\xE5\x85\xA5 SDIV \xE5\x8D\x8F\xE8\xAE\xAE\xE7\x9A\x84\xE6\x9C\x8D)") +
                        "</span></div>";
             }
-
-            rml += "<div class=\"cfg-group\"><div class=\"cfg-group-hdr\">" + TrStr("grp.bridge_proto", "\xE6\x9C\x8D\xE5\x8A\xA1\xE7\xAB\xAF\xE6\xA1\xA5\xE6\x8E\xA5\xE5\x8D\x8F\xE8\xAE\xAE\xE4\xB8\x8E 3D \xE6\x80\xAA\xE7\x89\xA9\xE4\xBF\xA1\xE6\x81\xAF") + "</div>";
             rml += MakeToggleRow("sdiv_bridge", Tr("lbl.bridge_en", "\xE5\x90\xAF\xE7\x94\xA8\xE6\x9C\x8D\xE5\x8A\xA1\xE7\xAB\xAF\xE6\xA1\xA5\xE6\x8E\xA5\xE5\x8D\x8F\xE8\xAE\xAE"), IsBridgeEnabled());
-            rml += MakeToggleRow("sdiv_world_mob_hp", Tr("lbl.world_mob_hp", "\xE6\x80\xAA\xE7\x89\xA9\xE5\xA4\xB4\xE9\xA1\xB6 3D \xE8\xA1\x80\xE6\x9D\xA1"), IsWorldMobHpEnabled());
-            rml += MakeToggleRow("sdiv_world_mob_name", Tr("lbl.world_mob_name", "\xE6\x80\xAA\xE7\x89\xA9\xE8\xA1\x80\xE6\x9D\xA1\xE6\x98\xBE\xE7\xA4\xBA\xE5\x90\x8D\xE7\xA7\xB0"), IsWorldMobNameEnabled());
-            rml += MakeSliderRow("sdiv_world_mob_height", Tr("lbl.world_mob_height", "\xE6\x80\xAA\xE7\x89\xA9\xE8\xA1\x80\xE6\x9D\xA1\xE9\xAB\x98\xE5\xBA\xA6\xE5\x81\x8F\xE7\xA7\xBB"), GetWorldMobHeightPx(), -10.0f, 40.0f, 2.0f, "%.0f px");
-            rml += MakeToggleRow("sdiv_world_dmg_num", Tr("lbl.world_dmg_num", "3D \xE4\xBC\xA4\xE5\xAE\xB3\xE9\xA3\x98\xE5\xAD\x97"), IsWorldDmgNumEnabled());
-            {
+            rml += "</div>";
+
+            const std::string unavailOffline = TrStr(
+                "bridge.unavail.offline",
+                "\xE4\xB8\x8D\xE5\x8F\xAF\xE7\x94\xA8 \xC2\xB7 \xE5\xBD\x93\xE5\x89\x8D\xE6\x9C\xAA\xE8\xBF\x9E\xE6\x8E\xA5\xE6\xA1\xA5\xE6\x8E\xA5\xE6\x9C\x8D\xE5\x8A\xA1\xE7\xAB\xAF (\xE9\x9C\x80\xE6\x9C\x8D\xE5\x8A\xA1\xE7\xAB\xAF\xE6\x8E\xA5\xE5\x85\xA5 SDIV \xE5\x8D\x8F\xE8\xAE\xAE)");
+            const std::string unavailNoCap = TrStr(
+                "bridge.unavail.unsupported",
+                "\xE4\xB8\x8D\xE5\x8F\xAF\xE7\x94\xA8 \xC2\xB7 \xE5\xBD\x93\xE5\x89\x8D\xE6\x9C\x8D\xE5\x8A\xA1\xE5\x99\xA8\xE6\x9C\xAA\xE5\x90\xAF\xE7\x94\xA8\xE6\xAD\xA4\xE8\x83\xBD\xE5\x8A\x9B");
+
+            // Card 2: Built-in 3D Monster Overhead HP Bars (capability-gated: mobhp)
+            rml += "<div class=\"cfg-group\"><div class=\"cfg-group-hdr\">" +
+                   TrStr("grp.bridge_mobhp", "\xE6\x80\xAA\xE7\x89\xA9\xE5\xA4\xB4\xE9\xA1\xB6 3D \xE8\xA1\x80\xE6\x9D\xA1") + "</div>";
+            if (!bridgeConnected) {
+                rml += "<div class=\"cfg-unavail-note\">" + unavailOffline + "</div>";
+            } else if (!bridge.HasCap(BridgeCap_MobHp)) {
+                rml += "<div class=\"cfg-unavail-note\">" + unavailNoCap + "</div>";
+            } else {
+                rml += MakeToggleRow("sdiv_world_mob_hp", Tr("lbl.world_mob_hp", "\xE6\x80\xAA\xE7\x89\xA9\xE5\xA4\xB4\xE9\xA1\xB6 3D \xE8\xA1\x80\xE6\x9D\xA1"), IsWorldMobHpEnabled());
+                rml += MakeToggleRow("sdiv_world_mob_name", Tr("lbl.world_mob_name", "\xE6\x80\xAA\xE7\x89\xA9\xE8\xA1\x80\xE6\x9D\xA1\xE6\x98\xBE\xE7\xA4\xBA\xE5\x90\x8D\xE7\xA7\xB0"), IsWorldMobNameEnabled());
+                rml += MakeSliderRow("sdiv_world_mob_height", Tr("lbl.world_mob_height", "\xE6\x80\xAA\xE7\x89\xA9\xE8\xA1\x80\xE6\x9D\xA1\xE9\xAB\x98\xE5\xBA\xA6\xE5\x81\x8F\xE7\xA7\xBB"), GetWorldMobHeightPx(), -10.0f, 40.0f, 2.0f, "%.0f px");
+            }
+            rml += "</div>";
+
+            // Card 3: Built-in 3D Floating Damage Numbers (capability-gated: dmg)
+            rml += "<div class=\"cfg-group\"><div class=\"cfg-group-hdr\">" +
+                   TrStr("grp.bridge_dmg", "3D \xE4\xBC\xA4\xE5\xAE\xB3\xE9\xA3\x98\xE5\xAD\x97") + "</div>";
+            if (!bridgeConnected) {
+                rml += "<div class=\"cfg-unavail-note\">" + unavailOffline + "</div>";
+            } else if (!bridge.HasCap(BridgeCap_Dmg)) {
+                rml += "<div class=\"cfg-unavail-note\">" + unavailNoCap + "</div>";
+            } else {
+                rml += MakeToggleRow("sdiv_world_dmg_num", Tr("lbl.world_dmg_num", "3D \xE4\xBC\xA4\xE5\xAE\xB3\xE9\xA3\x98\xE5\xAD\x97"), IsWorldDmgNumEnabled());
                 int dmStyle = GetDmgNumMotion();
                 rml += "<div class=\"cfg-section-title\">" + TrStr("lbl.dmg_motion", "\xE9\xA3\x98\xE5\xAD\x97\xE8\xBF\x90\xE5\x8A\xA8\xE8\xBD\xA8\xE8\xBF\xB9") + "</div><div class=\"cfg-btn-row\">";
                 const char* dmLabels[4] = {
@@ -1698,54 +1772,48 @@ void ConfigMenu::SyncMenuDom(int /*viewportWidth*/, int /*viewportHeight*/, floa
                     rml += std::to_string(i) + "\">" + std::string(dmLabels[i]) + "</div>";
                 }
                 rml += "</div>";
+                rml += MakeSliderRow("sdiv_dmg_scale", Tr("lbl.dmg_scale", "\xE9\xA3\x98\xE5\xAD\x97\xE5\xA4\xA7\xE5\xB0\x8F"), GetDmgNumScale(), 0.45f, 1.50f, 0.05f, "%.2fx");
+                rml += MakeSliderRow("sdiv_dmg_crit_scale", Tr("lbl.dmg_crit_scale", "\xE6\x9A\xB4\xE5\x87\xBB\xE4\xB8\x8E\xE5\x87\xBB\xE6\x9D\x80\xE5\x80\x8D\xE7\x8E\x87"), GetDmgCritScale(), 1.00f, 2.00f, 0.05f, "%.2fx");
             }
-            rml += MakeSliderRow("sdiv_dmg_scale", Tr("lbl.dmg_scale", "\xE9\xA3\x98\xE5\xAD\x97\xE5\xA4\xA7\xE5\xB0\x8F"), GetDmgNumScale(), 0.45f, 1.50f, 0.05f, "%.2fx");
-            rml += MakeSliderRow("sdiv_dmg_crit_scale", Tr("lbl.dmg_crit_scale", "\xE6\x9A\xB4\xE5\x87\xBB\xE4\xB8\x8E\xE5\x87\xBB\xE6\x9D\x80\xE5\x80\x8D\xE7\x8E\x87"), GetDmgCritScale(), 1.00f, 2.00f, 0.05f, "%.2fx");
             rml += "</div>";
 
-            rml += "<div class=\"cfg-group\"><div class=\"cfg-group-hdr\">" + TrStr("grp.bridge_hitbar", "\xE5\x91\xBD\xE4\xB8\xAD\xE6\x80\xAA\xE7\x89\xA9\xE8\xA1\x80\xE6\x9D\xA1 (HitFeedback)") + "</div>";
-            rml += MakeToggleRow("sdiv_hit_bar", Tr("lbl.hitbar_en", "\xE5\x90\xAF\xE7\x94\xA8\xE5\xB1\x8F\xE5\xB9\x95\xE5\x91\xBD\xE4\xB8\xAD\xE8\xA1\x80\xE6\x9D\xA1"), IsHitBarEnabled());
-            {
-                int hpMode = GetHitFeedbackPosMode();
-                rml += "<div class=\"cfg-section-title\">" + TrStr("lbl.hitbar_pos", "\xE8\xA1\x80\xE6\x9D\xA1\xE6\x98\xBE\xE7\xA4\xBA\xE4\xBD\x8D\xE7\xBD\xAE") + "</div><div class=\"cfg-btn-row\">";
-                const char* hpLabels[4] = {
-                    Tr("hit.p0", "\xE9\xA1\xB6\xE9\x83\xA8"),
-                    Tr("hit.p1", "\xE5\xBA\x95\xE8\xBE\xB9"),
-                    Tr("hit.p2", "\xE5\x87\x86\xE6\x98\x9F\xE4\xB8\x8B"),
-                    Tr("hit.p3", "\xE8\x87\xAA\xE7\x94\xB1")
-                };
-                for (int i = 0; i < 4; ++i) {
-                    rml += (hpMode == i) ? "<div class=\"cfg-chip-btn active\" data-act=\"hitpos:" : "<div class=\"cfg-chip-btn\" data-act=\"hitpos:";
-                    rml += std::to_string(i) + "\">" + std::string(hpLabels[i]) + "</div>";
+            // Dynamic Open Bridge v2 Server-Registered Building-Block Widgets (auto-discovered!)
+            if (!bridge.GetWidgets().empty()) {
+                for (const auto& bw : bridge.GetWidgets()) {
+                    const bool wEn = bridge.IsWidgetEnabled(bw.id);
+                    const float wSc = bridge.GetWidgetScale(bw.id);
+                    rml += "<div class=\"cfg-group\"><div class=\"cfg-group-hdr\">" +
+                           TrStr("grp.bridge_widget_prefix", "\xE6\x9C\x8D\xE5\x8A\xA1\xE5\x99\xA8\xE8\x87\xAA\xE5\xAE\x9A\xE4\xB9\x89\xE9\x9D\xA2\xE6\x9D\xBF \xC2\xB7 ") +
+                           bw.title + "</div>";
+                    rml += "<div class=\"cfg-row\" data-act=\"wgttog:" + bw.id + "\">"
+                           "<span class=\"cfg-label\">" + TrStr("lbl.wgt_en", "\xE6\x98\xBE\xE7\xA4\xBA\xE6\xAD\xA4\xE9\x9D\xA2\xE6\x9D\xBF") + "</span>"
+                           "<span class=\"cfg-pill ";
+                    rml += wEn ? "on\">ON" : "off\">OFF";
+                    rml += "</span></div>";
+
+                    std::string scKey = "wgt_sc_" + bw.id;
+                    rml += MakeSliderRow(scKey.c_str(), Tr("lbl.wgt_scale", "\xE9\x9D\xA2\xE6\x9D\xBF\xE7\xBC\xA9\xE6\x94\xBE"), wSc, 0.55f, 1.80f, 0.05f, "%.2fx");
+
+                    for (const auto& opt : bw.options) {
+                        const bool optOn = bridge.GetWidgetOpt(bw.id, opt.key, opt.defaultVal);
+                        rml += "<div class=\"cfg-row\" data-act=\"wgtopt:" + bw.id + ":" + opt.key + "\">"
+                               "<span class=\"cfg-label\">" + opt.label + "</span>"
+                               "<span class=\"cfg-pill ";
+                        rml += optOn ? "on\">ON" : "off\">OFF";
+                        rml += "</span></div>";
+                    }
+                    rml += "<div class=\"cfg-dbg-btn cfg-wide-btn\" data-act=\"wgtrst:" + bw.id + "\">" +
+                           TrStr("lbl.wgt_reset", "\xE9\x87\x8D\xE7\xBD\xAE\xE6\xAD\xA4\xE9\x9D\xA2\xE6\x9D\xBF\xE4\xBD\x8D\xE7\xBD\xAE\xE4\xB8\x8E\xE7\xBC\xA9\xE6\x94\xBE") +
+                           "</div></div>";
                 }
-                rml += "</div>";
             }
-            rml += MakeToggleRow("sdiv_hit_show_dmg", Tr("lbl.hit_show_dmg", "\xE6\x98\xBE\xE7\xA4\xBA\xE6\x9C\xAC\xE6\xAC\xA1\xE4\xBC\xA4\xE5\xAE\xB3\xE6\x95\xB0\xE5\xAD\x97"), IsHitBarShowDmgEnabled());
-            rml += MakeToggleRow("sdiv_hit_show_dead", Tr("lbl.hit_show_dead", "\xE5\x87\xBB\xE6\x9D\x80\xE5\x90\x8E\xE4\xBF\x9D\xE7\x95\x99\xE3\x80\x8C\xE5\xB7\xB2\xE5\x87\xBB\xE6\x9D\x80\xE3\x80\x8D\xE6\x9D\xA1"), IsHitBarShowDeadEnabled());
-            rml += MakeSliderRow("sdiv_hit_scale", Tr("lbl.hit_scale", "\xE5\x91\xBD\xE4\xB8\xAD\xE8\xA1\x80\xE6\x9D\xA1\xE7\xBC\xA9\xE6\x94\xBE"), g_engfuncs.pfnGetCvarFloat ? g_engfuncs.pfnGetCvarFloat("sdiv_hit_scale") : 1.0f, 0.65f, 1.50f, 0.05f, "%.2fx");
-            rml += "</div>";
-
-            rml += "<div class=\"cfg-group\"><div class=\"cfg-group-hdr\">" + TrStr("grp.bridge_scale", "\xE6\xA1\xA5\xE6\x8E\xA5\xE6\xA8\xA1\xE5\x9D\x97\xE7\xBC\xA9\xE6\x94\xBE") + "</div>";
-            rml += MakeSliderRow("sdiv_xp_scale", Tr("lbl.xp_scale", "\xE7\xBB\x8F\xE9\xAA\x8C\xE4\xB8\x8E\xE8\xBF\x9E\xE6\x9D\x80\xE7\xBC\xA9\xE6\x94\xBE"), g_engfuncs.pfnGetCvarFloat ? g_engfuncs.pfnGetCvarFloat("sdiv_xp_scale") : 1.0f, 0.65f, 1.50f, 0.05f, "%.2fx");
-            rml += MakeSliderRow("sdiv_boss_scale", Tr("lbl.boss_scale", "Boss \xE8\xA1\x80\xE6\x9D\xA1\xE7\xBC\xA9\xE6\x94\xBE"), g_engfuncs.pfnGetCvarFloat ? g_engfuncs.pfnGetCvarFloat("sdiv_boss_scale") : 1.0f, 0.65f, 1.50f, 0.05f, "%.2fx");
-            rml += MakeSliderRow("sdiv_wpn_scale", Tr("lbl.wpn_scale", "\xE6\xAD\xA6\xE5\x99\xA8\xE8\xA3\x85\xE5\xA4\x87\xE5\x8D\xA1\xE7\xBC\xA9\xE6\x94\xBE"), g_engfuncs.pfnGetCvarFloat ? g_engfuncs.pfnGetCvarFloat("sdiv_wpn_scale") : 1.0f, 0.65f, 1.50f, 0.05f, "%.2fx");
-            rml += "</div>";
-
-            // Bridge Module Previews (generic across any server using SDIV Open Bridge!)
-            rml += "<div class=\"cfg-group\"><div class=\"cfg-group-hdr\">" + TrStr("grp.bridge_preview", "\xE6\xA1\xA5\xE6\x8E\xA5\xE6\xA8\xA1\xE5\x9D\x97\xE9\xA2\x84\xE8\xA7\x88") + "</div>";
-            rml += "<div class=\"cfg-primary-btn\" data-act=\"dbg:all\">" + TrStr("dbg.bridge_all", "\xE4\xB8\x80\xE9\x94\xAE\xE9\xA2\x84\xE8\xA7\x88\xE5\x85\xA8\xE9\x83\xA8\xE6\xA1\xA5\xE6\x8E\xA5\xE6\xA0\xB7\xE5\xBC\x8F") + "</div>";
-            rml += "<div class=\"cfg-debug-grid\">";
-            rml += "<div class=\"cfg-dbg-btn\" data-act=\"dbg:xp\">" + TrStr("dbg.bridge_xp", "\xE7\xBB\x8F\xE9\xAA\x8C\xE4\xB8\x8E\xE8\xBF\x9E\xE6\x9D\x80") + "</div>";
-            rml += "<div class=\"cfg-dbg-btn\" data-act=\"dbg:lvl\">" + TrStr("dbg.bridge_lvl", "\xE5\x8D\x87\xE7\xBA\xA7\xE6\xA8\xAA\xE5\xB9\x85") + "</div>";
-            rml += "<div class=\"cfg-dbg-btn\" data-act=\"dbg:boss\">" + TrStr("dbg.bridge_boss", "Boss \xE8\xA1\x80\xE6\x9D\xA1") + "</div>";
-            rml += "<div class=\"cfg-dbg-btn\" data-act=\"dbg:hit\">" + TrStr("dbg.bridge_hit", "\xE5\x91\xBD\xE4\xB8\xAD\xE5\x8F\x8D\xE9\xA6\x88\xE6\x9D\xA1") + "</div>";
-            rml += "<div class=\"cfg-dbg-btn\" data-act=\"dbg:wpn\">" + TrStr("dbg.bridge_wpn", "\xE6\xAD\xA6\xE5\x99\xA8\xE8\xA3\x85\xE5\xA4\x87\xE5\x8D\xA1") + "</div>";
-            rml += "<div class=\"cfg-dbg-btn\" data-act=\"dbg:world\">" + TrStr("dbg.bridge_world", "3D \xE4\xBC\xA4\xE5\xAE\xB3\xE9\xA3\x98\xE5\xAD\x97") + "</div>";
-            rml += "</div></div>";
         }
 
         if (rml != lastScrollRml_) {
             const bool tabChanged = (activeTab_ != lastRenderedTab_);
+            if (tabChanged && lastRenderedTab_ >= 0) {
+                tabAnim_ = 0.0f;
+            }
             const float savedScroll = tabChanged ? 0.0f : scrollEl->GetScrollTop();
             scrollEl->SetInnerRML(rml);
             scrollEl->SetScrollTop(savedScroll);

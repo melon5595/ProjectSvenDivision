@@ -137,6 +137,7 @@ private:
     struct WselCardDom {
         Rml::Element* card = nullptr;
         Rml::Element* eqBar = nullptr;
+        Rml::Element* selFlash = nullptr;
         Rml::Element* iconImg = nullptr;
         Rml::Element* fallbackEl = nullptr;
         Rml::ElementText* fallbackTxt = nullptr;
@@ -180,6 +181,8 @@ private:
     int lastWselLang_ = -1;
     int lastWselSlot_ = -1;
     int lastWselTotal_ = 0;
+    double wselSelChangedAt_ = -100.0;
+    int wselFlashIdx_ = -1;
     std::string lastWselFootHint_;
     Rml::DataModelHandle modelHandle_{};
     std::unique_ptr<MinimapRenderer> minimapRenderer_;
@@ -197,7 +200,28 @@ private:
     float menuDodgeBlend_ = 0.0f;
     float vitalsAppear_ = 0.0f;
     bool wasHudVisible_ = false;
+    int prevVitalsWeaponId_ = -1;
+    int prevVitalsClip_ = -1;
+    int prevVitalsArmor_ = -1;
+    double ammoPulseAt_ = -100.0;
+    bool ammoPulseIsReload_ = false;
+    double armorBreakFlashAt_ = -100.0;
     std::string lastMainMotionTransform_;
+
+    struct SquadAnimSlot {
+        bool seen = false;
+        int prevHp = 100;
+        int prevAp = 0;
+        float trailingHp = 100.0f;
+        float trailingAp = 0.0f;
+        double hitAt = -100.0;
+        double apHitAt = -100.0;
+        double downAt = -100.0;
+        double reviveAt = -100.0;
+    };
+    SquadAnimSlot squadAnim_[33]{};
+    float squadAppear_ = 0.0f;
+    bool squadWasShown_ = false;
 
     // Reactive RmlUi DataModel fields (Division 2 frosted cluster)
     float dmHealthPct_ = 100.0f;
@@ -216,8 +240,6 @@ private:
     bool lastArmorHitCls_ = false;
     bool lastArmorShatterCls_ = false;
     std::unordered_map<std::string, std::string> propCache_;
-    int lastHitPosMode_ = -1;
-    int lastHitShift_ = -1;
     int lastWselHighlightIdx_ = -1;
     std::string lastWselFootPos_;
     bool tmenuMouseActive_ = false;
@@ -266,6 +288,8 @@ private:
     uint64_t chatCtxEntryId_ = 0;
     int chatCtxX_ = 0;
     int chatCtxY_ = 0;
+    double chatCtxOpenAt_ = -100.0;
+    float chatExpandAnim_ = 0.0f;
     std::string chatHoverCtxId_;
     double chatCopyToastUntil_ = -100.0;
     std::string chatCopyToastText_;
@@ -280,6 +304,9 @@ private:
     int sbCtxPlayerIdx_ = 0;
     int sbCtxX_ = 480;
     int sbCtxY_ = 260;
+    double sbCtxOpenAt_ = -100.0;
+    float sbAnim_ = 0.0f;
+    bool sbWasVisible_ = false;
     int sbLastUiW_ = 1280;
     int sbLastUiH_ = 720;
     double lastNpWpnSwitchStamp_ = -100.0;
@@ -311,11 +338,9 @@ private:
     std::string lastRadarRangeRml_;
     std::string lastRadarInfoRml_;
     std::string lastAuxRml_;
+    std::string lastWidgetsRml_;
     std::string lastWpnTelRml_;
-    std::string lastBossRml_;
-    std::string lastHitRml_;
     std::string lastFiremodeRml_;
-    std::string lastXpRml_;
     std::string lastSquadRml_;
     std::string lastCreditsRml_;
     std::string lastCenterRml_;

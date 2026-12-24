@@ -16,6 +16,12 @@ namespace sdiv {
 
 namespace {
 
+void PlayWpnSfx(const char* soundPath, float volume = 0.85f) {
+    if (g_engfuncs.pfnPlaySoundByName && soundPath && soundPath[0]) {
+        g_engfuncs.pfnPlaySoundByName(soundPath, volume);
+    }
+}
+
 float EaseOutCubic(float t) {
     t = std::clamp(t, 0.0f, 1.0f);
     float inv = 1.0f - t;
@@ -344,6 +350,11 @@ void WeaponSelector::EquipWeaponId(int id, double now, bool flashBanner) {
         g_engfuncs.pfnClientCmd(const_cast<char*>(cmd.c_str()));
     }
 
+    // Play authentic GoldSrc equip sound: always on manual confirm; on fastswitch only when switching weapon
+    if (!flashBanner || id != activeWeaponId_) {
+        PlayWpnSfx("common/wpn_select.wav", 0.90f);
+    }
+
     if (flashBanner) {
         const int newSlot = std::clamp(it->second.def.slot, 0, 9);
         const bool gridDiff = (!open_ || !fastFlash_ || selectedSlot_ != newSlot);
@@ -363,6 +374,9 @@ void WeaponSelector::EquipWeaponId(int id, double now, bool flashBanner) {
 }
 
 void WeaponSelector::CloseSelector(double /*now*/) {
+    if (open_ && !fastFlash_) {
+        PlayWpnSfx("common/wpn_hudoff.wav", 0.80f);
+    }
     open_ = false;
     fastFlash_ = false;
 }
@@ -433,6 +447,7 @@ bool WeaponSelector::HandleKeyEvent(int down, int keynum, const char* binding) {
         if (fastSwitch >= 2.0f || (fastSwitch >= 1.0f && slotIds.size() == 1)) {
             EquipWeaponId(nextId, now, true);
         } else {
+            const bool wasBrowsing = (open_ && !fastFlash_);
             const bool gridDiff = (!open_ || fastFlash_ || selectedSlot_ != slot);
             const bool selDiff = (selectedWeaponId_ != nextId);
             if (!open_) bornAt_ = now;
@@ -443,6 +458,7 @@ bool WeaponSelector::HandleKeyEvent(int down, int keynum, const char* binding) {
             expireAt_ = now + 3.8;
             if (gridDiff) ++gridVersion_;
             if (selDiff || gridDiff) ++selectionVersion_;
+            PlayWpnSfx(wasBrowsing ? "common/wpn_moveselect.wav" : "common/wpn_hudon.wav", 0.85f);
         }
         return true;
     }
@@ -471,6 +487,7 @@ bool WeaponSelector::HandleKeyEvent(int down, int keynum, const char* binding) {
         if (fastSwitch >= 1.0f) {
             EquipWeaponId(nextId, now, true);
         } else {
+            const bool wasBrowsing = (open_ && !fastFlash_);
             auto recIt = records_.find(nextId);
             const int newSlot = (recIt != records_.end()) ? std::clamp(recIt->second.def.slot, 0, 9) : 0;
             const bool gridDiff = (!open_ || fastFlash_ || selectedSlot_ != newSlot);
@@ -483,6 +500,7 @@ bool WeaponSelector::HandleKeyEvent(int down, int keynum, const char* binding) {
             expireAt_ = now + 3.8;
             if (gridDiff) ++gridVersion_;
             if (selDiff || gridDiff) ++selectionVersion_;
+            PlayWpnSfx(wasBrowsing ? "common/wpn_moveselect.wav" : "common/wpn_hudon.wav", 0.85f);
         }
         return true;
     }
