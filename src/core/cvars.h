@@ -97,7 +97,6 @@ struct Cvars {
     cvar_t* chatScale = nullptr;
     cvar_t* chatX = nullptr;
     cvar_t* chatY = nullptr;
-    cvar_t* chatFriendColors = nullptr;
     cvar_t* scoreboard = nullptr;
     cvar_t* sbAvatar = nullptr;
     cvar_t* sbVitals = nullptr;
@@ -127,6 +126,9 @@ struct Cvars {
     cvar_t* minimapX = nullptr;
     cvar_t* minimapY = nullptr;
     cvar_t* minimapScale = nullptr;
+    cvar_t* railX = nullptr;
+    cvar_t* railY = nullptr;
+    cvar_t* railScale = nullptr;
     cvar_t* squadX = nullptr;
     cvar_t* squadY = nullptr;
     cvar_t* squadScale = nullptr;
@@ -273,7 +275,6 @@ float GetChatAlpha();      // 0.25..0.90 (default 0.62)
 float GetChatScale();      // 0.75..1.40 * effectiveOverlay
 float GetChatXPercent();
 float GetChatYPercent();
-bool IsChatFriendColorsEnabled();
 bool IsScoreboardEnabled();
 bool IsScoreboardAvatarEnabled();
 bool IsScoreboardVitalsEnabled();
@@ -307,6 +308,10 @@ float GetHudScale();
 float GetMinimapXPercent();
 float GetMinimapYPercent();
 float GetMinimapScale();
+bool IsRailAutoX();
+float GetRailXPercent();
+float GetRailYPercent();
+float GetRailScale();
 float GetSquadXPercent();
 float GetSquadYPercent();
 float GetSquadScale();

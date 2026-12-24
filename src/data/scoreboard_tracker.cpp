@@ -29,6 +29,8 @@ using FnUserGetSteamID = uint64_t(__cdecl*)(void* self);
 using FnFriendsRequestUserInfo = bool(__cdecl*)(void* self, uint64_t steamId, bool bRequireNameOnly);
 using FnFriendsGetPersonaName = const char*(__cdecl*)(void* self, uint64_t steamId);
 using FnFriendsGetAvatar = int(__cdecl*)(void* self, uint64_t steamId);
+using FnFriendsGetRelationship = int(__cdecl*)(void* self, uint64_t steamId);
+using FnFriendsHasFriend = bool(__cdecl*)(void* self, uint64_t steamId, int iFriendFlags);
 using FnFriendsActivateOverlay = void(__cdecl*)(void* self, const char* pchDialog, uint64_t steamId);
 using FnUtilsGetImageSize = bool(__cdecl*)(void* self, int iImage, uint32_t* pnWidth, uint32_t* pnHeight);
 using FnUtilsGetImageRGBA = bool(__cdecl*)(void* self, int iImage, uint8_t* pubDest, int nDestBufferSize);
@@ -39,6 +41,8 @@ struct SteamFlatFuncs {
     FnFriendsGetPersonaName getPersonaName = nullptr;
     FnFriendsGetAvatar getMediumAvatar = nullptr;
     FnFriendsGetAvatar getSmallAvatar = nullptr;
+    FnFriendsGetRelationship getFriendRelationship = nullptr;
+    FnFriendsHasFriend hasFriend = nullptr;
     FnFriendsActivateOverlay activateOverlay = nullptr;
     FnUtilsGetImageSize getImageSize = nullptr;
     FnUtilsGetImageRGBA getImageRGBA = nullptr;
@@ -272,6 +276,8 @@ bool ScoreboardTracker::EnsureSteamBound() {
         g_steamFlat.getPersonaName = reinterpret_cast<FnFriendsGetPersonaName>(GetProcAddress(hSteam, "SteamAPI_ISteamFriends_GetFriendPersonaName"));
         g_steamFlat.getMediumAvatar = reinterpret_cast<FnFriendsGetAvatar>(GetProcAddress(hSteam, "SteamAPI_ISteamFriends_GetMediumFriendAvatar"));
         g_steamFlat.getSmallAvatar = reinterpret_cast<FnFriendsGetAvatar>(GetProcAddress(hSteam, "SteamAPI_ISteamFriends_GetSmallFriendAvatar"));
+        g_steamFlat.getFriendRelationship = reinterpret_cast<FnFriendsGetRelationship>(GetProcAddress(hSteam, "SteamAPI_ISteamFriends_GetFriendRelationship"));
+        g_steamFlat.hasFriend = reinterpret_cast<FnFriendsHasFriend>(GetProcAddress(hSteam, "SteamAPI_ISteamFriends_HasFriend"));
         g_steamFlat.activateOverlay = reinterpret_cast<FnFriendsActivateOverlay>(GetProcAddress(hSteam, "SteamAPI_ISteamFriends_ActivateGameOverlayToUser"));
         g_steamFlat.getImageSize = reinterpret_cast<FnUtilsGetImageSize>(GetProcAddress(hSteam, "SteamAPI_ISteamUtils_GetImageSize"));
         g_steamFlat.getImageRGBA = reinterpret_cast<FnUtilsGetImageRGBA>(GetProcAddress(hSteam, "SteamAPI_ISteamUtils_GetImageRGBA"));
@@ -283,6 +289,19 @@ bool ScoreboardTracker::EnsureSteamBound() {
 uint64_t ScoreboardTracker::QueryLocalSteamId() {
     if (!EnsureSteamBound() || !steamUser_ || !g_steamFlat.userGetSteamID) return 0;
     return g_steamFlat.userGetSteamID(steamUser_);
+}
+
+bool ScoreboardTracker::IsSteamFriend(uint64_t steamId64) {
+    if (!steamId64 || !EnsureSteamBound() || !steamFriends_) return false;
+    if (g_steamFlat.getFriendRelationship) {
+        // k_EFriendRelationshipFriend == 3
+        return g_steamFlat.getFriendRelationship(steamFriends_, steamId64) == 3;
+    }
+    if (g_steamFlat.hasFriend) {
+        // k_EFriendFlagImmediate == 0x04
+        return g_steamFlat.hasFriend(steamFriends_, steamId64, 0x04);
+    }
+    return false;
 }
 
 std::string ScoreboardTracker::QuerySteamPersona(uint64_t steamId64) {
@@ -497,8 +516,8 @@ ScoreboardSnapshot ScoreboardTracker::BuildSnapshot() const {
         p.connected = true;
         p.isSelf = (i == localIdx) || (hpi.thisplayer != 0);
         p.name = rawName;
-        p.ping = pi ? pi->ping : hpi.ping;
-        p.loss = pi ? pi->packet_loss : hpi.packetloss;
+        p.ping = (hpi.ping > 0) ? static_cast<int>(hpi.ping) : (pi ? pi->ping : 0);
+        p.loss = (hpi.packetloss > 0) ? static_cast<int>(hpi.packetloss) : (pi ? pi->packet_loss : 0);
         p.isSpectator = rec.spectatorMsg || (pi && pi->spectator != 0) || (hpi.spectator != 0);
 
         p.steamId64 = rec.cachedSteamId64 ? rec.cachedSteamId64 : (pi ? pi->m_nSteamID : 0);
@@ -508,6 +527,9 @@ ScoreboardSnapshot ScoreboardTracker::BuildSnapshot() const {
             p.steamId2 = FormatSteamId2(p.steamId64);
             p.steamId64Str = std::to_string(p.steamId64);
             p.hasAvatarTex = (GetAvatarTexture(p.steamId64) != 0);
+            if (!p.isSelf) {
+                p.isSteamFriend = const_cast<ScoreboardTracker*>(this)->IsSteamFriend(p.steamId64);
+            }
         } else {
             p.steamId2 = p.isBot ? "BOT" : "UNKNOWN";
         }

@@ -46,6 +46,10 @@ private:
         double lastTime = -100.0;
         int rapidUpdates = 0;
         bool isObjectiveChannel = false;
+        std::string lastTextA;
+        std::string lastTextB;
+        int altLoopHits = 0;
+        int sameLoopHits = 0;
     };
 
     static std::string TrimCopy(const std::string& s);
@@ -53,7 +57,7 @@ private:
     static size_t CountUtf8Chars(const std::string& utf8);
     static void SplitTitleSubtitle(const std::string& raw, std::string& outTitle, std::string& outSub);
 
-    std::array<ChannelTracker, 4> trackers_{}; // channels 5..8 -> index 0..3
+    std::array<ChannelTracker, 8> trackers_{}; // channels 1..8 -> index 0..7
     IsacBannerItem primaryBanner_{};
     std::vector<IsacBannerItem> feedQueue_;
     std::vector<IsacObjectiveItem> objectives_;

@@ -16,6 +16,7 @@ struct ScoreboardPlayer {
     int index = 0;            // 1..32
     bool connected = false;
     bool isSelf = false;
+    bool isSteamFriend = false;
     bool isBot = false;
     bool isSpectator = false;
     bool isDead = false;
@@ -93,6 +94,7 @@ public:
     // Snapshot for UI rendering
     ScoreboardSnapshot BuildSnapshot() const;
     uint64_t GetPlayerSteamId64(int clientIndex) const;
+    bool IsSteamFriend(uint64_t steamId64);
 
     // Steam avatar GL texture lookup for RmlRenderInterface ("$steam_avatar:<steamId64>")
     GLuint GetAvatarTexture(uint64_t steamId64) const;

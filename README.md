@@ -33,7 +33,7 @@
 
 ---
 
-## 1. 核心功能一览（当前版本：`v0.9.21`）
+## 1. 核心功能一览（当前版本：`v0.9.22`）
 
 ### 1.1 原生全服通用功能（任意 Sven Co-op 服务器开箱即用）
 
@@ -60,8 +60,8 @@
   - **3D 队友名牌与 PvP 暗区红标**：最多 16 人同屏、同步条形码超量护甲、墙后三模式、距离三模式、血甲条开关、高度偏移调节与**屏幕重叠自动竖向排列防堆叠**；PvP 敌对玩家自动切换暗区猩红 `ROGUE` 标（严格不透墙）。
   - **纯客户端队友描边透视（需 `Renderer.dll`）**：复用 MetaHookSv 硬件后处理描边，支持 10 色小队色盘 / 友军青 / 全境橙、生效距离与粗细调节。
 - **系统消息、计分板与交互界面全面接管（全模块丝滑动效）**
-  - **计分板（`Tab` / `+showscores`）**：全境 2 战术花名册（支持 0.17s 入场/0.12s 退场动效与关图结算 `intermission` 接管），动态加载 `steam_api.dll` 获取 Steam 头像（零额外静态 DLL 依赖），完整展示 `Team / Name / SteamID / HP·AP / Score / Deaths / Ping / Loss` 与阵营分组；支持 32 人滚轮滚动与**右键玩家档案菜单**（复制 SteamID/主页链接、打开主页、屏蔽语音、投票踢人，以及**一键循环设置好友聊天昵称专属色**并持久化到 `chat_colors.ini`）。
-  - **双态聊天框（`SayText` / `HUD_PRINTTALK`）**：战斗态极简无框透明流（超时逐行淡出，可选常驻微磨砂）↔ 按 `Y`/`U` 平滑展开毛玻璃面板（60 条跨换图历史 + 滚轮翻看 + `全部/玩家/系统` 筛选 + 好友专属昵称色 + 小队同色菱形 `◆` + 时间戳）；支持**左键自由逐字符/跨行拖选 + 双击选词/URL/SteamID + 三击选整行 + `Ctrl+C` 无焦点冲突复制 + 右键快捷复制菜单**；完整兼容 `CaptionMod` 与原生中文输入法候选框。
+  - **计分板（`Tab` / `+showscores`）**：全境 2 战术花名册（支持 0.17s 入场/0.12s 退场动效与关图结算 `intermission` 接管），动态加载 `steam_api.dll` 获取 Steam 头像与**自动识别 Steam 好友**（翡翠绿行底色 + 头像绿边 + `好友`/`FRIEND` 徽章，零额外静态 DLL 依赖），完整展示 `Team / Name / SteamID / HP·AP / Score / Deaths / Ping / Loss` 与阵营分组；支持 32 人滚轮滚动与**右键玩家档案菜单**（复制 SteamID/主页链接、打开主页、屏蔽语音、投票踢人）。
+  - **双态聊天框（`SayText` / `HUD_PRINTTALK`）**：战斗态极简无框透明流（超时逐行淡出，可选常驻微磨砂）↔ 按 `Y`/`U` 平滑展开毛玻璃面板（60 条跨换图历史 + 滚轮翻看 + `全部/玩家/系统` 筛选 + 小队同色菱形 `◆` + 时间戳）；支持**左键自由逐字符/跨行拖选 + 双击选词/URL/SteamID + 三击选整行 + `Ctrl+C` 无焦点冲突复制 + 右键快捷复制菜单**；完整兼容 `CaptionMod`（关闭插件总开关自动完整恢复原生/CaptionMod 聊天框）与原生中文输入法候选框。
   - **菜单（`CTextMenu`）与投票弹窗（`VoteMenu`）**：支持 `2D 列表` / `3D 显示` 切换与**按住 `Alt` 呼出全息光标直接左键点选**，`plugins.lst` 顺序无关自动兼容 `CaptionMod`；投票卡片带 SHD 扫光、底部倒计时细条与 `1`/`2` 投票高亮确认动效。
   - **目标信息显示（Players / NPC / Breakables）**：支持上/左/右/左上小地图栏 4 方位切换与 `战术档案` / `镜像副翼` 双样式，与主 HUD 共享 3D 物理位移；玩家/Bot 目标同步条形码超量护甲与真实 `HP`/`AP` 读数，NPC 与可破坏物支持击杀 0ms 瞬清归零。
   - **通知文本 / 居中文本 / 地图 `game_text`（ISAC 横幅）/ Ecco 金钱**：全通道原生接管与全中文 UTF-8 渲染支持。
@@ -137,7 +137,7 @@ ProjectSvenDivision/
 ## 4. 玩家安装与卸载
 
 1. 确保本地 Sven Co-op 已安装 **[MetaHookSv](https://github.com/hzqst/MetaHookSv)**（推荐启用 `Renderer.dll` 以获得实时毛玻璃与队友描边效果）。
-2. 从 **[Releases](../../releases)** 下载最新 `ProjectSvenDivision-v0.9.21-win32.zip`，将压缩包内的 `svencoop` 文件夹直接解压合并到 Sven Co-op 游戏根目录：
+2. 从 **[Releases](../../releases)** 下载最新 `ProjectSvenDivision-v0.9.22-win32.zip`，将压缩包内的 `svencoop` 文件夹直接解压合并到 Sven Co-op 游戏根目录：
    - `svencoop/metahook/plugins/SvenDivision.dll`
    - `svencoop/svendivision/`
 3. 用记事本打开 `<游戏目录>/svencoop/metahook/configs/plugins.lst`，新增一行 `SvenDivision.dll`（推荐位于 `Renderer.dll` 之后、`CaptionMod.dll` 之前）。
@@ -154,7 +154,7 @@ ProjectSvenDivision/
 ```powershell
 cmake -G "Visual Studio 17 2022" -A Win32 -DMETAHOOKSV_DIR="<MetaHookSv路径>" -S . -B build
 cmake --build build --config Release --parallel
-.\tools\package_release.ps1 -Version "0.9.21"
+.\tools\package_release.ps1 -Version "0.9.22"
 ```
 
 构建产物：`build/Release/SvenDivision.dll`（静态 CRT `/MT`，`dumpbin /dependents` 仅依赖 `OPENGL32.dll` / `KERNEL32.dll` / `USER32.dll`，导出 `CreateInterface`）。
@@ -187,12 +187,12 @@ cmake --build build --config Release --parallel
 
 | 变量 | 默认值 | 说明 |
 |---|---|---|
-| `sdiv_minimap` / `sdiv_minimap_lidar` / `sdiv_minimap_range` | `1` / `1` / `1` | 圆形小地图 / 本地 LiDAR 墙壁轮廓 / 半径（`0=25m, 1=40m, 2=60m`） |
+| `sdiv_minimap` / `sdiv_minimap_lidar` / `sdiv_minimap_range` / `sdiv_rail_*` | `1` / `1` / `1` | 圆形小地图 / 本地 LiDAR 墙壁轮廓 / 半径（`0=25m, 1=40m, 2=60m`）/ 左上信息通知栏独立位置与缩放 |
 | `sdiv_squad_2d` / `sdiv_squad_max` / `sdiv_squad_scale` | `1` / `4` / `1.0` | 2D 队友列表 / 人数上限（`0–32`）/ 缩放 |
 | `sdiv_squad_3d` / `sdiv_pvp_rogue` / `sdiv_tm3d_*` | `1` / `1` | 3D 队友名牌 / PvP 红标 / 墙后·距离·血甲·菱形·竖排防叠·高度偏移（默认 `6 px`）等 |
 | `sdiv_ally_glow` / `sdiv_ally_glow_*` | `1` | 纯客户端队友描边透视（需 `Renderer.dll`）及模式/小队配色/范围/粗细 |
 | `sdiv_scoreboard` / `sdiv_sb_*` | `1` | Tab 计分板接管及头像/血甲/丢包/SteamID/缩放 |
-| `sdiv_chat` / `sdiv_chat_friend_colors` / `sdiv_chat_*` | `1` / `1` | 双态聊天框接管（支持拖选与右键复制）/ 本地好友专属昵称色（`chat_colors.ini`）/ 样式·行数·淡出·字号等 |
+| `sdiv_chat` / `sdiv_chat_*` | `1` | 双态聊天框接管（支持拖选与右键复制）/ 样式·行数·淡出·字号等 |
 | `sdiv_textmenu` / `sdiv_vote` / `sdiv_notify` / `sdiv_center` | `1` | 菜单 / 投票弹窗 / 通知流 / 居中提示接管与各自样式/缩放 |
 | `sdiv_target_info` / `sdiv_target_pos` / `sdiv_target_style` | `1` / `0` / `0` | 目标信息显示模式 / 4 方位位置 / 双样式 |
 | `sdiv_isac` / `sdiv_ecco_credits` | `1` / `1` | 地图文本（`game_text`）接管 / Ecco 金钱显示接管 |
@@ -207,7 +207,7 @@ cmake --build build --config Release --parallel
 | `sdiv_bridge` | `1` | Open Bridge 开放服务端桥接总开关（热开关自动重新握手） |
 | `sdiv_world_mob_hp` / `sdiv_world_mob_name` / `sdiv_world_mob_height` | `1` / `1` / `10.0` | 桥接 3D 怪物头顶血条 / 名称 / 高度偏移（`-10 ~ 40 px`） |
 | `sdiv_world_dmg_num` / `sdiv_dmg_motion` / `sdiv_dmg_scale` | `1` / `0` / `0.82` | 3D 伤害飘字开关 / 轨迹（0~3）/ 字号倍率 |
-| `sdiv_reload_ui` / `sdiv_reset_layout` | — | 热重载 UI、语言包与 `chat_colors.ini` / 重置全部原生与桥接模块布局 |
+| `sdiv_reload_ui` / `sdiv_reset_layout` | — | 热重载 UI 与语言包 / 重置全部原生与桥接模块布局 |
 | `sdiv_test_*` | — | 离线模拟预览（`isac`/`world`/`notify`/`center`/`menu`/`vote`/`chat`/`scoreboard`/`pickup`/`hev`/`damage`/`grenade`/`widget`） |
 
 ---

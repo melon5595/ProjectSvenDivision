@@ -169,12 +169,6 @@ public:
     const std::vector<ChatEntry>& GetChatLog() const { return chatLog_; }
     double GetLastChatActivityAt() const { return lastChatAt_; }
 
-    // Local per-SteamID friend chat name coloring (svencoop/svendivision/chat_colors.ini)
-    void LoadFriendChatColors();
-    void SaveFriendChatColors() const;
-    std::string LookupFriendChatColor(uint64_t steamId64) const;
-    std::string CycleFriendChatColor(uint64_t steamId64);
-
     // Called from HUD_Key_Event. Returns true if an active CTextMenu / Vote consumed the key.
     bool HandleMenuKeyEvent(int down, int keynum, const char* binding);
     bool SelectMenuSlot(int slot);
@@ -210,7 +204,6 @@ private:
     VoteState vote_{};
     std::vector<ChatEntry> chatLog_;
     uint64_t nextChatId_ = 1;
-    std::unordered_map<std::string, std::string> friendColors_;
     int chatTab_ = 0;    // 0=all, 1=player, 2=system
     int chatScroll_ = 0; // lines scrolled up from bottom
     double lastChatAt_ = -100.0;

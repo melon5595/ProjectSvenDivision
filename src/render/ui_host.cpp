@@ -403,6 +403,7 @@ void UiHost::Shutdown() {
     UnhookChatWheel();
     lastNpWpnSwitchStamp_ = -100.0;
 
+    RestoreCaptionModChatPanel();
     if (capChatThinkHook_ && g_pMetaHookAPI && g_pMetaHookAPI->UnHook) {
         g_pMetaHookAPI->UnHook(static_cast<hook_t*>(capChatThinkHook_));
         capChatThinkHook_ = nullptr;
@@ -419,6 +420,11 @@ void UiHost::Shutdown() {
     capChatClient_ = nullptr;
     capChatTyping_ = false;
     capChatHiddenHistory_ = false;
+    capOrigDlg_ = {};
+    capOrigHist_ = {};
+    capOrigLine_ = {};
+    capOrigPrompt_ = {};
+    capOrigInput_ = {};
 
     UnbindMetaRenderer();
     UnloadDocuments();
@@ -480,11 +486,18 @@ void UiHost::OnMapChange() {
     for (auto& sa : squadAnim_) sa = SquadAnimSlot{};
     squadAppear_ = 0.0f;
     squadWasShown_ = false;
+    lastSquadDomAt_ = -100.0;
+    lastSquadCount_ = 0;
     prevVitalsWeaponId_ = -1;
     prevVitalsClip_ = -1;
+    prevVitalsHealth_ = -1;
     prevVitalsArmor_ = -1;
     ammoPulseAt_ = -100.0;
     armorBreakFlashAt_ = -100.0;
+    hpFlashAt_ = -100.0;
+    hpFlashDir_ = 0;
+    apFlashAt_ = -100.0;
+    apFlashDir_ = 0;
     lastCreditsRml_ = kForceClearSentinel;
     lastCenterRml_ = kForceClearSentinel;
     lastTextMenuRml_ = kForceClearSentinel;
@@ -627,18 +640,151 @@ void UiHost::OnChatInputPositionQueried(int* x, int* y) {
     hasChatInputAnchor_ = true;
 }
 
+void UiHost::SnapshotCaptionModChatBounds() {
+    if (!vguiPanel_ || capChatDialog_ == 0) return;
+
+    if (!capOrigDlg_.valid) {
+        int x = 0, y = 0, w = 0, h = 0;
+        vguiPanel_->GetPos(capChatDialog_, x, y);
+        vguiPanel_->GetSize(capChatDialog_, w, h);
+        if (w > 48 && h > 48) {
+            capOrigDlg_ = {true, x, y, w, h};
+            vguiPanel_->GetMinimumSize(capChatDialog_, capOrigDlgMinW_, capOrigDlgMinH_);
+        }
+    }
+    if (capChatHistory_ && !capOrigHist_.valid) {
+        int x = 0, y = 0, w = 0, h = 0;
+        vguiPanel_->GetPos(capChatHistory_, x, y);
+        vguiPanel_->GetSize(capChatHistory_, w, h);
+        if (w > 48 && h > 24) {
+            capOrigHist_ = {true, x, y, w, h};
+        }
+    }
+    if (capChatInputLine_ && !capOrigLine_.valid) {
+        int x = 0, y = 0, w = 0, h = 0;
+        vguiPanel_->GetPos(capChatInputLine_, x, y);
+        vguiPanel_->GetSize(capChatInputLine_, w, h);
+        if (w > 48 && h > 8) {
+            capOrigLine_ = {true, x, y, w, h};
+        }
+    }
+    if (capChatInputLine_ && (!capOrigPrompt_.valid || !capOrigInput_.valid)) {
+        const int inCount = vguiPanel_->GetChildCount(capChatInputLine_);
+        for (int i = 0; i < inCount; ++i) {
+            vgui::VPANEL sub = vguiPanel_->GetChild(capChatInputLine_, i);
+            if (!sub) continue;
+            const char* nm = vguiPanel_->GetName(sub);
+            if (!nm || !*nm) continue;
+            std::string lo = TrimLower(nm);
+            int x = 0, y = 0, w = 0, h = 0;
+            vguiPanel_->GetPos(sub, x, y);
+            vguiPanel_->GetSize(sub, w, h);
+            if (lo == "chatinputprompt" && !capOrigPrompt_.valid && w > 4 && h > 4) {
+                capOrigPrompt_ = {true, x, y, w, h};
+            } else if (lo == "chatinput" && !capOrigInput_.valid && w > 24 && h > 4) {
+                capOrigInput_ = {true, x, y, w, h};
+            }
+        }
+    }
+}
+
+void UiHost::RestoreCaptionModChatPanel() {
+    if (!capChatHiddenHistory_ || !vguiPanel_ || capChatDialog_ == 0) {
+        return;
+    }
+    capChatHiddenHistory_ = false;
+    capChatTyping_ = false;
+
+    // Re-locate children in case panel handles refreshed
+    capChatHistory_ = 0;
+    capChatInputLine_ = 0;
+    const int childCount = vguiPanel_->GetChildCount(capChatDialog_);
+    for (int i = 0; i < childCount; ++i) {
+        vgui::VPANEL ch = vguiPanel_->GetChild(capChatDialog_, i);
+        if (!ch) continue;
+        const char* nm = vguiPanel_->GetName(ch);
+        if (!nm || !*nm) continue;
+        std::string lo = TrimLower(nm);
+        if (lo == "chathistory") capChatHistory_ = ch;
+        else if (lo == "chatinputline") capChatInputLine_ = ch;
+    }
+
+    if (capOrigDlg_.valid) {
+        vguiPanel_->SetMinimumSize(capChatDialog_, capOrigDlgMinW_, capOrigDlgMinH_);
+        vguiPanel_->SetPos(capChatDialog_, capOrigDlg_.x, capOrigDlg_.y);
+        vguiPanel_->SetSize(capChatDialog_, capOrigDlg_.w, capOrigDlg_.h);
+    } else {
+        // Fallback SourceChat geometry if dialog was hooked after already minimized
+        int surfW = (std::max)(640, GetHudState().screenWidth);
+        int surfH = (std::max)(480, GetHudState().screenHeight);
+        if (vgui::VPANEL parentVp = vguiPanel_->GetParent(capChatDialog_)) {
+            int pw = 0, ph = 0;
+            vguiPanel_->GetSize(parentVp, pw, ph);
+            if (pw >= 320 && ph >= 240) { surfW = pw; surfH = ph; }
+        }
+        int fw = std::clamp(static_cast<int>(surfW * 0.42f), 320, 640);
+        int fh = std::clamp(static_cast<int>(surfH * 0.28f), 160, 320);
+        int fx = static_cast<int>(surfW * 0.02f);
+        int fy = (std::max)(16, surfH - fh - static_cast<int>(surfH * 0.14f));
+        vguiPanel_->SetMinimumSize(capChatDialog_, 160, 80);
+        vguiPanel_->SetPos(capChatDialog_, fx, fy);
+        vguiPanel_->SetSize(capChatDialog_, fw, fh);
+    }
+
+    if (capChatHistory_) {
+        vguiPanel_->SetVisible(capChatHistory_, true);
+        vguiPanel_->SetMouseInputEnabled(capChatHistory_, true);
+        if (capOrigHist_.valid) {
+            vguiPanel_->SetPos(capChatHistory_, capOrigHist_.x, capOrigHist_.y);
+            vguiPanel_->SetSize(capChatHistory_, capOrigHist_.w, capOrigHist_.h);
+        }
+    }
+    if (capChatInputLine_) {
+        if (capOrigLine_.valid) {
+            vguiPanel_->SetPos(capChatInputLine_, capOrigLine_.x, capOrigLine_.y);
+            vguiPanel_->SetSize(capChatInputLine_, capOrigLine_.w, capOrigLine_.h);
+        }
+        const int inCount = vguiPanel_->GetChildCount(capChatInputLine_);
+        for (int i = 0; i < inCount; ++i) {
+            vgui::VPANEL sub = vguiPanel_->GetChild(capChatInputLine_, i);
+            if (!sub) continue;
+            const char* nm = vguiPanel_->GetName(sub);
+            if (!nm || !*nm) continue;
+            std::string lo = TrimLower(nm);
+            if (lo == "chatinputprompt" && capOrigPrompt_.valid) {
+                vguiPanel_->SetPos(sub, capOrigPrompt_.x, capOrigPrompt_.y);
+                vguiPanel_->SetSize(sub, capOrigPrompt_.w, capOrigPrompt_.h);
+            } else if (lo == "chatinput" && capOrigInput_.valid) {
+                vguiPanel_->SetPos(sub, capOrigInput_.x, capOrigInput_.y);
+                vguiPanel_->SetSize(sub, capOrigInput_.w, capOrigInput_.h);
+            }
+        }
+    }
+
+    vguiPanel_->PerformApplySchemeSettings(capChatDialog_);
+    vguiPanel_->Solve(capChatDialog_);
+}
+
 void UiHost::AfterCapChatThink(void* clientPtr) {
-    if (!IsChatEnabled() || !vguiPanel_ || capChatDialog_ == 0 || clientPtr != capChatClient_) {
+    if (!vguiPanel_ || capChatDialog_ == 0 || clientPtr != capChatClient_) {
+        return;
+    }
+    if (!IsChatEnabled()) {
+        // VGUI2 calls CCSChatDialog::Think every frame even when sdiv_enable=0 skips RenderFrame();
+        // immediately restore original CaptionMod SourceChat bounds & visibility here!
+        RestoreCaptionModChatPanel();
         return;
     }
     if (capChatHistory_) {
         vguiPanel_->SetVisible(capChatHistory_, false);
         vguiPanel_->SetMouseInputEnabled(capChatHistory_, false);
         vguiPanel_->SetSize(capChatHistory_, 0, 0);
+        capChatHiddenHistory_ = true;
     }
     if (!capChatTyping_ || !capChatInputLine_) {
         vguiPanel_->SetMinimumSize(capChatDialog_, 1, 1);
         vguiPanel_->SetSize(capChatDialog_, 1, 1);
+        capChatHiddenHistory_ = true;
         return;
     }
 
@@ -749,15 +895,12 @@ void UiHost::SyncCaptionModChatPanel(int viewportWidth, int viewportHeight) {
     }
 
     if (!IsChatEnabled()) {
-        if (capChatHiddenHistory_) {
-            capChatHiddenHistory_ = false;
-            if (capChatHistory_) {
-                vguiPanel_->SetVisible(capChatHistory_, true);
-            }
-            vguiPanel_->PerformApplySchemeSettings(capChatDialog_);
-        }
+        RestoreCaptionModChatPanel();
         return;
     }
+
+    // Capture CaptionMod SourceChat's original geometry ONCE before our first shrink/reposition!
+    SnapshotCaptionModChatBounds();
 
     if (capChatHistory_) {
         if (vguiPanel_->IsVisible(capChatHistory_)) {
@@ -885,6 +1028,7 @@ bool UiHost::IsHudVisibleNow() {
     }
 
     if (!IsPluginEnabled() && !ConfigMenu::Instance().IsOpen()) {
+        RestoreCaptionModChatPanel();
         wasHudVisible_ = false;
         vitalsAppear_ = 0.0f;
         return false;
@@ -1036,6 +1180,7 @@ bool UiHost::SetupDataModel() {
     constructor.Bind("health_pct", &dmHealthPct_);
     constructor.Bind("over_health_pct", &dmOverHealthPct_);
     constructor.Bind("trail_pct", &dmTrailPct_);
+    constructor.Bind("warn_health", &dmWarnHealth_);
     constructor.Bind("low_health", &dmLowHealth_);
     constructor.Bind("has_over_health", &dmHasOverHealth_);
     constructor.Bind("over_health_text", &dmOverHealthText_);
@@ -1155,6 +1300,8 @@ void UiHost::UnloadDocuments() {
     lastWpnTelRml_.clear();
     lastFiremodeRml_.clear();
     lastSquadRml_.clear();
+    lastSquadDomAt_ = -100.0;
+    lastSquadCount_ = 0;
     lastCreditsRml_.clear();
     lastCenterRml_.clear();
     lastTextMenuRml_.clear();
@@ -1642,12 +1789,14 @@ void UiHost::UpdateOverlayDom() {
 
     if (Rml::Element* railEl = overlayDoc_->GetElementById("radar-info-slot")) {
         float railOffsetPct = IsMinimapEnabled() ? (164.0f * minimapScale * dpR * 100.0f / uiW) : 0.0f;
+        float railX = IsRailAutoX() ? std::clamp(mmX + railOffsetPct, 0.5f, 80.0f) : GetRailXPercent();
+        float railY = IsRailAutoX() ? mmY : GetRailYPercent();
         char ixBuf[24], iyBuf[24];
-        std::snprintf(ixBuf, sizeof(ixBuf), "%.2f%%", std::clamp(mmX + railOffsetPct, 0.5f, 80.0f));
-        std::snprintf(iyBuf, sizeof(iyBuf), "%.2f%%", mmY);
+        std::snprintf(ixBuf, sizeof(ixBuf), "%.2f%%", railX);
+        std::snprintf(iyBuf, sizeof(iyBuf), "%.2f%%", railY);
         SetPropCached(railEl, "rail.l", "left", ixBuf);
         SetPropCached(railEl, "rail.t", "top", iyBuf);
-        SetPropCached(railEl, "rail.s", "transform", minimapScaleStr);
+        SetPropCached(railEl, "rail.s", "transform", FormatScaleProp(GetRailScale()));
 
         std::string rml = "<div class=\"tl-rail\">";
 
@@ -2463,6 +2612,7 @@ void UiHost::UpdateOverlayDom() {
 
     // 3b. Open Bridge v2 Declarative Server-Defined Building-Block Widgets
     bool bridgeWpnWidgetActive = false;
+    const BridgeWidget* bridgeWpnWidget = nullptr;
     if (Rml::Element* wgtEl = overlayDoc_->GetElementById("widgets-slot")) {
         std::string rml;
         if (IsBridgeEnabled()) {
@@ -2481,6 +2631,9 @@ void UiHost::UpdateOverlayDom() {
             };
             for (const auto& bw : br.GetWidgets()) {
                 if (!br.IsWidgetEnabled(bw.id)) continue;
+                if (br.IsConnected() && bw.hasWpnIcon && !bridgeWpnWidget) {
+                    bridgeWpnWidget = &bw;
+                }
                 if (!bw.active && !dragPreview) continue;
                 const float alpha = bw.active ? bw.alpha : 0.88f;
                 if (alpha <= 0.01f) continue;
@@ -3008,7 +3161,7 @@ void UiHost::UpdateOverlayDom() {
                             double bossAge = hs.elapsedTime - bw.bornAt;
                             if (bw.active && bossAge >= 0.04 && bossAge <= 0.46) {
                                 float bt = static_cast<float>((bossAge - 0.04) / 0.42);
-                                float bx = -90.0f + (1.0f - (1.0f - bt) * (1.0f - bt)) * 740.0f;
+                                float bx = -90.0f + (1.0f - (1.0f - bt) * (1.0f - bt)) * (bw.widthDp + 100.0f);
                                 float bop = std::sin(bt * 3.14159f) * 0.92f;
                                 char bsBuf[96];
                                 std::snprintf(bsBuf, sizeof(bsBuf), "opacity: %.2f; transform: translateX(%.1fdp);", bop, bx);
@@ -3050,7 +3203,8 @@ void UiHost::UpdateOverlayDom() {
                             }
                             rml += "</div></div>";
 
-                            const float barPx = (std::max)(120.0f, bw.widthDp - 4.0f);
+                            const float innerW = isFrameless ? bw.widthDp : (std::max)(120.0f, bw.widthDp - 28.0f);
+                            const float barPx = (std::max)(80.0f, innerW - 4.0f);
                             float fillPx = std::clamp(blk.smoothPct * 0.01f, 0.0f, 1.0f) * barPx;
                             float prevPx = std::clamp(blk.previewPct * 0.01f, 0.0f, 1.0f) * barPx;
                             char fillBuf[24], prevBuf[24], curBuf[24];
@@ -3475,12 +3629,36 @@ void UiHost::UpdateOverlayDom() {
 
     // 4. Mid-Right Division 2 Gear Card (Bridge Weapon Spec or Native Silhouette Card)
     if (Rml::Element* wpnEl = overlayDoc_->GetElementById("weapon-telemetry-slot")) {
-        char wrBuf[24], wyBuf[24];
-        std::snprintf(wrBuf, sizeof(wrBuf), "%.2f%%", (std::max)(0.0f, 100.0f - GetWpnXPercent()));
-        std::snprintf(wyBuf, sizeof(wyBuf), "%.2f%%", GetWpnYPercent());
-        SetPropCached(wpnEl, "wpn.r", "right", wrBuf);
-        SetPropCached(wpnEl, "wpn.t", "top", wyBuf);
-        SetPropCached(wpnEl, "wpn.s", "transform", wpnScaleStr);
+        char wpXBuf[24], wyBuf[24];
+        if (bridgeWpnWidget) {
+            // Plan A: When a bridge server registers a weapon card widget (e.g. np_weapon),
+            // vanilla weapon fallbacks automatically follow that bridge widget's anchor & scale!
+            const float wx = br.GetWidgetX(bridgeWpnWidget->id);
+            const float wy = br.GetWidgetY(bridgeWpnWidget->id);
+            const float wsc = br.GetWidgetScale(bridgeWpnWidget->id) * GetEffectiveOverlayScale();
+            std::snprintf(wyBuf, sizeof(wyBuf), "%.2f%%", wy);
+            if (wx >= 50.0f) {
+                std::snprintf(wpXBuf, sizeof(wpXBuf), "%.2f%%", (std::max)(0.0f, 100.0f - wx));
+                SetPropCached(wpnEl, "wpn.r", "right", wpXBuf);
+                RemovePropCached(wpnEl, "wpn.l", "left");
+                SetPropCached(wpnEl, "wpn.to", "transform-origin", "right top");
+            } else {
+                std::snprintf(wpXBuf, sizeof(wpXBuf), "%.2f%%", wx);
+                SetPropCached(wpnEl, "wpn.l", "left", wpXBuf);
+                RemovePropCached(wpnEl, "wpn.r", "right");
+                SetPropCached(wpnEl, "wpn.to", "transform-origin", "left top");
+            }
+            SetPropCached(wpnEl, "wpn.t", "top", wyBuf);
+            SetPropCached(wpnEl, "wpn.s", "transform", FormatScaleProp(wsc));
+        } else {
+            std::snprintf(wpXBuf, sizeof(wpXBuf), "%.2f%%", (std::max)(0.0f, 100.0f - GetWpnXPercent()));
+            std::snprintf(wyBuf, sizeof(wyBuf), "%.2f%%", GetWpnYPercent());
+            SetPropCached(wpnEl, "wpn.r", "right", wpXBuf);
+            RemovePropCached(wpnEl, "wpn.l", "left");
+            SetPropCached(wpnEl, "wpn.to", "transform-origin", "right top");
+            SetPropCached(wpnEl, "wpn.t", "top", wyBuf);
+            SetPropCached(wpnEl, "wpn.s", "transform", wpnScaleStr);
+        }
         std::string rml;
         if (IsBridgeEnabled()) {
             const auto* wpnHud = br.GetWeaponTelemetryPanel();
@@ -3526,7 +3704,7 @@ void UiHost::UpdateOverlayDom() {
         const bool npHandledSwitch = (std::fabs(lastNpWpnSwitchStamp_ - hs.lastWeaponSwitchAt) < 0.05);
         const double graceAge = bridgeProtoLive ? 0.22 : 0.0;
         if (rml.empty() && IsWeaponCardEnabled() && hs.hasActiveWeapon && !hs.weaponName.empty() && !npHandledSwitch) {
-            const bool dragPrev = ConfigMenu::Instance().IsDragMode();
+            const bool dragPrev = ConfigMenu::Instance().IsDragMode() && !bridgeWpnWidget;
             const double age = hs.elapsedTime - hs.lastWeaponSwitchAt;
             constexpr double kNativeCardHold = 3.6;
             if (dragPrev || (age >= graceAge && age <= kNativeCardHold)) {
@@ -3915,13 +4093,8 @@ void UiHost::UpdateOverlayDom() {
                             else if (e->senderTeam == 17) scNameHex = "#FF5959"; // CLASS_TEAM2 Red
                             else if (e->senderTeam == 18) scNameHex = "#FFF056"; // CLASS_TEAM3 Yellow
                             else if (e->senderTeam == 19) scNameHex = "#36F278"; // CLASS_TEAM4 Green
-                            std::string friendHex;
-                            if (IsChatFriendColorsEnabled() && e->senderSteamId64 != 0) {
-                                friendHex = SystemUiRouter::Instance().LookupFriendChatColor(e->senderSteamId64);
-                            }
-                            const std::string& finalNameHex = friendHex.empty() ? std::string(scNameHex) : friendHex;
                             rml += "<span class=\"chat-name\" style=\"color: ";
-                            rml += finalNameHex;
+                            rml += scNameHex;
                             rml += ";\">" + renderSeg(segName) + "</span><span class=\"chat-sep\">" + renderSeg(segSep) + "</span>";
                             rml += (e->subKind == ChatSubKind::Team)
                                        ? "<span class=\"chat-text team\">"
@@ -5660,17 +5833,6 @@ void UiHost::HandleScoreboardMouseClick(bool rightButton, bool down) {
                     sb.ShowToast(TrStr("sb.toast.copy_name", "\xE5\xB7\xB2\xE5\xA4\x8D\xE5\x88\xB6\xE7\x8E\xA9\xE5\xAE\xB6\xE5\x90\x8D") + ": " + target->name, now);
                 }
                 CloseScoreboardContext();
-            } else if (sbHoverCtxId_ == "sb-ctx-friend-color") {
-                if (target->steamId64 != 0) {
-                    std::string nextHex = SystemUiRouter::Instance().CycleFriendChatColor(target->steamId64);
-                    if (!nextHex.empty()) {
-                        sb.ShowToast(TrStr("sb.toast.friend_color_set", "\xE5\xB7\xB2\xE8\xAE\xBE\xE7\xBD\xAE\xE5\xA5\xBD\xE5\x8F\x8B\xE8\x81\x8A\xE5\xA4\xA9\xE8\x89\xB2") +
-                                         " (" + nextHex + "): " + target->name, now);
-                    } else {
-                        sb.ShowToast(TrStr("sb.toast.friend_color_clr", "\xE5\xB7\xB2\xE6\xB8\x85\xE9\x99\xA4\xE5\xA5\xBD\xE5\x8F\x8B\xE8\x81\x8A\xE5\xA4\xA9\xE8\x89\xB2") +
-                                         ": " + target->name, now);
-                    }
-                }
             } else if (sbHoverCtxId_ == "sb-ctx-mute") {
                 if (!target->isSelf && target->steamId64 != 0) {
                     bool muted = sb.ToggleMutePlayer(target->index);
@@ -5786,7 +5948,7 @@ void UiHost::UpdateScoreboardMouse(int uiWidth, int uiHeight) {
                 insideCtxBox = true;
                 static constexpr const char* kCtxIds[] = {
                     "sb-ctx-copy-s2", "sb-ctx-copy-s64", "sb-ctx-profile",
-                    "sb-ctx-copy-url", "sb-ctx-copy-name", "sb-ctx-friend-color",
+                    "sb-ctx-copy-url", "sb-ctx-copy-name",
                     "sb-ctx-mute", "sb-ctx-votekick"
                 };
                 for (const char* cid : kCtxIds) {
@@ -6034,6 +6196,7 @@ void UiHost::UpdateScoreboardDom() {
                 std::string rCls = "sb-row";
                 if (r == endRow - 1) rCls += " last";
                 if (p.isSelf) rCls += " is-self";
+                else if (p.isSteamFriend) rCls += " is-friend";
                 if (p.isDead) rCls += " is-dead";
                 if (p.index == sbCtxPlayerIdx_) rCls += " ctx-active";
 
@@ -6046,8 +6209,9 @@ void UiHost::UpdateScoreboardDom() {
                 rml += "<span class=\"sb-idx\">" + std::string(idxBuf) + "</span><span class=\"sb-idx-bar\"></span>";
 
                 if (showAvatar) {
+                    const char* avMod = p.isSelf ? " self" : (p.isSteamFriend ? " friend" : "");
                     if (p.hasAvatarTex && p.steamId64 != 0) {
-                        rml += "<img class=\"sb-av" + std::string(p.isSelf ? " self" : "") +
+                        rml += "<img class=\"sb-av" + std::string(avMod) +
                                "\" src=\"$steam_avatar:" + p.steamId64Str + "\" />";
                     } else {
                         char ch = 'A';
@@ -6058,7 +6222,7 @@ void UiHost::UpdateScoreboardDom() {
                                 break;
                             }
                         }
-                        rml += "<div class=\"sb-av-fallback" + std::string(p.isSelf ? " self" : "") + "\"><span class=\"sb-av-fallback-ch\">" + std::string(1, ch) + "</span></div>";
+                        rml += "<div class=\"sb-av-fallback" + std::string(avMod) + "\"><span class=\"sb-av-fallback-ch\">" + std::string(1, ch) + "</span></div>";
                     }
                 }
 
@@ -6068,6 +6232,7 @@ void UiHost::UpdateScoreboardDom() {
                 rml += ";\"></span>";
                 rml += "<span class=\"sb-pname\">" + EscapeRml(p.name) + "</span>";
 
+                if (p.isSteamFriend) rml += "<span class=\"sb-badge friend\">" + EscapeRml(Tr("sb.badge.friend", "\xE5\xA5\xBD\xE5\x8F\x8B")) + "</span>";
                 if (p.adminLevel >= 2) rml += "<span class=\"sb-badge owner\">" + EscapeRml(Tr("sb.badge.owner", "\xE6\x9C\x8D\xE4\xB8\xBB")) + "</span>";
                 else if (p.adminLevel == 1) rml += "<span class=\"sb-badge admin\">" + EscapeRml(Tr("sb.badge.admin", "\xE7\xAE\xA1\xE7\x90\x86")) + "</span>";
                 if (p.isBot) rml += "<span class=\"sb-badge bot\">" + EscapeRml(Tr("sb.badge.bot", "\xE6\x9C\xBA\xE5\x99\xA8\xE4\xBA\xBA")) + "</span>";
@@ -6188,16 +6353,6 @@ void UiHost::UpdateScoreboardDom() {
                 rml += "<div id=\"sb-ctx-profile\" class=\"sb-ctx-btn\"><span>" + TrStr("sb.ctx.profile", "\xE6\x89\x93\xE5\xBC\x80 Steam \xE4\xB8\xAA\xE4\xBA\xBA\xE4\xB8\xBB\xE9\xA1\xB5") + "</span><span class=\"sb-ctx-hint\">Steam</span></div>";
                 rml += "<div id=\"sb-ctx-copy-url\" class=\"sb-ctx-btn\"><span>" + TrStr("sb.ctx.copy_url", "\xE5\xA4\x8D\xE5\x88\xB6\xE4\xB8\xAA\xE4\xBA\xBA\xE4\xB8\xBB\xE9\xA1\xB5\xE9\x93\xBE\xE6\x8E\xA5") + "</span><span class=\"sb-ctx-hint\">URL</span></div>";
                 rml += "<div id=\"sb-ctx-copy-name\" class=\"sb-ctx-btn\"><span>" + TrStr("sb.ctx.copy_name", "\xE5\xA4\x8D\xE5\x88\xB6\xE7\x8E\xA9\xE5\xAE\xB6\xE5\x90\x8D\xE7\xA7\xB0") + "</span><span class=\"sb-ctx-hint\">" + EscapeRml(Tr("sb.ctx.hint_name", "\xE5\x90\x8D\xE7\xA7\xB0")) + "</span></div>";
-                if (target->steamId64 != 0) {
-                    const std::string curFCol = SystemUiRouter::Instance().LookupFriendChatColor(target->steamId64);
-                    rml += "<div id=\"sb-ctx-friend-color\" class=\"sb-ctx-btn\"><span>" +
-                           TrStr("sb.ctx.friend_color", "\xE6\xA0\x87\xE8\xAE\xB0\xE5\xA5\xBD\xE5\x8F\x8B\xE8\x81\x8A\xE5\xA4\xA9\xE8\x89\xB2") +
-                           "</span><span class=\"sb-ctx-hint\"";
-                    if (!curFCol.empty()) {
-                        rml += " style=\"color: " + curFCol + ";\"";
-                    }
-                    rml += ">" + (curFCol.empty() ? TrStr("sb.ctx.hint_fcol_off", "\xE6\x9C\xAA\xE8\xAE\xBE") : curFCol) + "</span></div>";
-                }
                 if (!target->isSelf) {
                     rml += "<div class=\"sb-ctx-sep\"></div>";
                     rml += "<div id=\"sb-ctx-mute\" class=\"sb-ctx-btn\"><span>" +
@@ -6291,6 +6446,7 @@ void UiHost::UpdateSquadDom() {
         const auto& squad = tracker.GetSquad2D();
         const bool sbBlocking = ScoreboardTracker::Instance().IsVisible() && !ConfigMenu::Instance().IsDragMode();
         const bool wantSquadShow = IsSquad2dEnabled() && GetSquadMaxCount() > 0 && !squad.empty() && !sbBlocking;
+        const bool visibilityChanged = (wantSquadShow != squadWasShown_);
         if (wantSquadShow && !squadWasShown_) {
             squadAppear_ = 0.0f;
         }
@@ -6317,9 +6473,69 @@ void UiHost::UpdateSquadDom() {
         SetPropCached(squadEl, "sq.s", "transform", ssBuf);
         SetPropCached(squadEl, "sq.o", "opacity", soBuf);
 
-        std::string rml;
-        if (IsSquad2dEnabled() && GetSquadMaxCount() > 0) {
-            if (!squad.empty()) {
+        // Always advance lightweight C++ damage trails / flash stamps every frame (zero DOM cost),
+        // and collect low-HP player indices for zero-rebuild in-place vbar pulsing.
+        int lowPulseSlots[32];
+        int lowPulseCount = 0;
+        if (wantSquadShow) {
+            for (const auto& tm : squad) {
+                if (tm.playerIndex < 1 || tm.playerIndex > 32) continue;
+                const bool isDead = (tm.health <= 0);
+                const bool isLow = (!isDead && tm.health * 100 <= baseHp * 35);
+                const float curHp = static_cast<float>((std::max)(0, tm.health));
+                const float curAp = static_cast<float>((std::max)(0, tm.armor));
+                auto& sa = squadAnim_[tm.playerIndex];
+                if (!sa.seen) {
+                    sa.seen = true;
+                    sa.prevHp = tm.health;
+                    sa.prevAp = tm.armor;
+                    sa.trailingHp = curHp;
+                    sa.trailingAp = curAp;
+                } else {
+                    if (tm.health < sa.prevHp) sa.hitAt = now;
+                    if (tm.armor < sa.prevAp) sa.apHitAt = now;
+                    if (sa.prevHp > 0 && tm.health <= 0) sa.downAt = now;
+                    else if (sa.prevHp <= 0 && tm.health > 0) sa.reviveAt = now;
+                    sa.prevHp = tm.health;
+                    sa.prevAp = tm.armor;
+
+                    if (curHp < sa.trailingHp) {
+                        const float gap = sa.trailingHp - curHp;
+                        const float spd = (std::max)(68.0f, gap * 3.0f);
+                        sa.trailingHp = (std::max)(curHp, sa.trailingHp - dt * spd);
+                    } else {
+                        sa.trailingHp = curHp;
+                    }
+                    if (curAp < sa.trailingAp) {
+                        const float gap = sa.trailingAp - curAp;
+                        const float spd = (std::max)(68.0f, gap * 3.0f);
+                        sa.trailingAp = (std::max)(curAp, sa.trailingAp - dt * spd);
+                    } else {
+                        sa.trailingAp = curAp;
+                    }
+                }
+                const bool hitFlash = (!isDead && (now - sa.hitAt) >= 0.0 && (now - sa.hitAt) < 0.28);
+                const bool reviveFlash = (!isDead && (now - sa.reviveAt) >= 0.0 && (now - sa.reviveAt) < 0.60);
+                if (isLow && !hitFlash && !reviveFlash && lowPulseCount < 32) {
+                    lowPulseSlots[lowPulseCount++] = tm.playerIndex;
+                }
+            }
+        }
+
+        // Gate full SetInnerRML DOM rebuilds to ~12.5 Hz (80ms) unless visibility or roster size changed!
+        // Prevents 144Hz full overlayDoc_ layout invalidation when teammates move, take hits, or sit at low HP.
+        const bool dueForDomSync = visibilityChanged ||
+                                   (wantSquadShow && squad.size() != lastSquadCount_) ||
+                                   (wantSquadShow && (now - lastSquadDomAt_ >= 0.080 || now < lastSquadDomAt_)) ||
+                                   (!wantSquadShow && !lastSquadRml_.empty());
+
+        if (dueForDomSync) {
+            lastSquadDomAt_ = now;
+            lastSquadCount_ = wantSquadShow ? squad.size() : 0;
+
+            std::string rml;
+            if (wantSquadShow) {
+                rml.reserve(squad.size() * 640);
                 const bool multiCol = (squad.size() > 6);
                 auto appendSquadRow = [&](size_t idx, bool compact) {
                     const auto& tm = squad[idx];
@@ -6335,44 +6551,7 @@ void UiHost::UpdateSquadDom() {
                     bool downFlash = false;
                     bool reviveFlash = false;
                     if (tm.playerIndex >= 1 && tm.playerIndex <= 32) {
-                        auto& sa = squadAnim_[tm.playerIndex];
-                        if (!sa.seen) {
-                            sa.seen = true;
-                            sa.prevHp = tm.health;
-                            sa.prevAp = tm.armor;
-                            sa.trailingHp = curHp;
-                            sa.trailingAp = curAp;
-                        } else {
-                            if (tm.health < sa.prevHp) {
-                                sa.hitAt = now;
-                            }
-                            if (tm.armor < sa.prevAp) {
-                                sa.apHitAt = now;
-                            }
-                            if (sa.prevHp > 0 && tm.health <= 0) {
-                                sa.downAt = now;
-                            } else if (sa.prevHp <= 0 && tm.health > 0) {
-                                sa.reviveAt = now;
-                            }
-                            sa.prevHp = tm.health;
-                            sa.prevAp = tm.armor;
-
-                            // Adaptive Main-HUD-grade trail velocity: big hits collapse cleanly within ~0.5s
-                            if (curHp < sa.trailingHp) {
-                                const float gap = sa.trailingHp - curHp;
-                                const float spd = (std::max)(68.0f, gap * 3.0f);
-                                sa.trailingHp = (std::max)(curHp, sa.trailingHp - dt * spd);
-                            } else {
-                                sa.trailingHp = curHp;
-                            }
-                            if (curAp < sa.trailingAp) {
-                                const float gap = sa.trailingAp - curAp;
-                                const float spd = (std::max)(68.0f, gap * 3.0f);
-                                sa.trailingAp = (std::max)(curAp, sa.trailingAp - dt * spd);
-                            } else {
-                                sa.trailingAp = curAp;
-                            }
-                        }
+                        const auto& sa = squadAnim_[tm.playerIndex];
                         trailHp = sa.trailingHp;
                         trailAp = sa.trailingAp;
                         hitFlash = (!isDead && (now - sa.hitAt) >= 0.0 && (now - sa.hitAt) < 0.28);
@@ -6406,14 +6585,11 @@ void UiHost::UpdateSquadDom() {
                     rml += "</div>";
 
                     rml += "<div class=\"squad-main-col\">";
-                    rml += "<div class=\"squad-name-line\"><div class=\"squad-vbar\"";
-                    if (isLow && !hitFlash && !reviveFlash) {
-                        float pulse = 0.52f + 0.48f * (0.5f + 0.5f * std::sin(static_cast<float>(now) * 5.6f));
-                        char pvBuf[28];
-                        std::snprintf(pvBuf, sizeof(pvBuf), " style=\"opacity: %.2f;\"", pulse);
-                        rml += pvBuf;
+                    rml += "<div class=\"squad-name-line\"><div";
+                    if (isLow && !hitFlash && !reviveFlash && tm.playerIndex >= 1 && tm.playerIndex <= 32) {
+                        rml += " id=\"sq-vb-" + std::to_string(tm.playerIndex) + "\"";
                     }
-                    rml += "></div>";
+                    rml += " class=\"squad-vbar\"></div>";
                     if (IsAllyGlowEnabled() || IsTm3dDiamondEnabled()) {
                         SquadColorRgb sc = WorldTracker::GetSquadColor(tm.playerIndex, GetAllyGlowColorMode());
                         rml += "<div class=\"squad-color-dm\" style=\"background-color: ";
@@ -6431,8 +6607,9 @@ void UiHost::UpdateSquadDom() {
                     rml += "</div>";
 
                     // Live-elastic Division 2 barcode armor (6 white base + dynamic compressed blue bonus bars!)
+                    // Optimization: full segments use flat CSS class (.full / .full-over) with ZERO child DOM nodes!
                     constexpr int kBaseSegs = 6;
-                    const int kMaxBonusSegs = compact ? 12 : 18;
+                    const int kMaxBonusSegs = compact ? 8 : 12;
                     const float apStep = static_cast<float>(baseAp) / static_cast<float>(kBaseSegs);
                     const float maxShownAp = isDead ? 0.0f : (std::max)(curAp, trailAp);
                     const float maxOverAp = (std::max)(0.0f, maxShownAp - static_cast<float>(baseAp));
@@ -6442,8 +6619,8 @@ void UiHost::UpdateSquadDom() {
                     float bonusStep = apStep;
                     if (maxOverAp > 0.01f) {
                         float exactBars = 0.0f;
-                        const float tier1 = 9.0f * apStep;  // +150 AP (1 bar per ~16.7 AP -> 1..9 bars)
-                        const float tier2 = 33.0f * apStep; // +550 AP (3x step -> 9..17 bars)
+                        const float tier1 = 9.0f * apStep;
+                        const float tier2 = 33.0f * apStep;
                         if (maxOverAp <= tier1) {
                             exactBars = maxOverAp / apStep;
                         } else if (maxOverAp <= tier2) {
@@ -6457,7 +6634,7 @@ void UiHost::UpdateSquadDom() {
                     const int totalApSegs = kBaseSegs + bonusSegs;
 
                     std::string apRowCls = "squad-ap-row";
-                    if (totalApSegs > 14) apRowCls += " barcode";
+                    if (totalApSegs > 12) apRowCls += " barcode";
                     else if (totalApSegs > 8) apRowCls += " dense";
                     if (apHitFlash) apRowCls += " ap-hit";
 
@@ -6477,23 +6654,31 @@ void UiHost::UpdateSquadDom() {
                                 trailPct = std::clamp((maxOverAp - segStart) / bonusStep, 0.0f, 1.0f) * 100.0f;
                             }
                         }
-                        rml += isBonus ? "<div class=\"squad-ap-seg bonus\">" : "<div class=\"squad-ap-seg\">";
-                        if (trailPct > fillPct + 0.5f) {
-                            char tbuf[20];
-                            std::snprintf(tbuf, sizeof(tbuf), "%.0f%%", trailPct);
-                            rml += "<div class=\"squad-ap-trail\" style=\"width: ";
-                            rml += tbuf;
-                            rml += ";\"></div>";
+                        if (fillPct >= 99.5f) {
+                            rml += isBonus ? "<div class=\"squad-ap-seg bonus full-over\"></div>"
+                                           : "<div class=\"squad-ap-seg full\"></div>";
+                        } else if (fillPct <= 0.5f && trailPct <= 0.5f) {
+                            rml += isBonus ? "<div class=\"squad-ap-seg bonus\"></div>"
+                                           : "<div class=\"squad-ap-seg\"></div>";
+                        } else {
+                            rml += isBonus ? "<div class=\"squad-ap-seg bonus\">" : "<div class=\"squad-ap-seg\">";
+                            if (trailPct > fillPct + 0.5f) {
+                                char tbuf[20];
+                                std::snprintf(tbuf, sizeof(tbuf), "%.0f%%", trailPct);
+                                rml += "<div class=\"squad-ap-trail\" style=\"width: ";
+                                rml += tbuf;
+                                rml += ";\"></div>";
+                            }
+                            if (fillPct > 0.5f) {
+                                char wbuf[20];
+                                std::snprintf(wbuf, sizeof(wbuf), "%.0f%%", fillPct);
+                                rml += isBonus ? "<div class=\"squad-ap-fill over\" style=\"width: "
+                                               : "<div class=\"squad-ap-fill\" style=\"width: ";
+                                rml += wbuf;
+                                rml += ";\"></div>";
+                            }
+                            rml += "</div>";
                         }
-                        if (fillPct > 0.5f) {
-                            char wbuf[20];
-                            std::snprintf(wbuf, sizeof(wbuf), "%.0f%%", fillPct);
-                            rml += isBonus ? "<div class=\"squad-ap-fill over\" style=\"width: "
-                                           : "<div class=\"squad-ap-fill\" style=\"width: ";
-                            rml += wbuf;
-                            rml += ";\"></div>";
-                        }
-                        rml += "</div>";
                     }
                     rml += "</div>";
 
@@ -6570,10 +6755,22 @@ void UiHost::UpdateSquadDom() {
                     rml += "</div>";
                 }
             }
+            if (rml != lastSquadRml_) {
+                squadEl->SetInnerRML(rml);
+                lastSquadRml_ = std::move(rml);
+            }
         }
-        if (rml != lastSquadRml_) {
-            squadEl->SetInnerRML(rml);
-            lastSquadRml_ = std::move(rml);
+
+        // Zero-rebuild in-place low-HP warning bar pulse (updates opacity directly without SetInnerRML!)
+        if (wantSquadShow && lowPulseCount > 0) {
+            const float pulse = 0.52f + 0.48f * (0.5f + 0.5f * std::sin(static_cast<float>(now) * 5.6f));
+            char pvBuf[16];
+            std::snprintf(pvBuf, sizeof(pvBuf), "%.2f", pulse);
+            for (int i = 0; i < lowPulseCount; ++i) {
+                if (Rml::Element* vbEl = overlayDoc_->GetElementById("sq-vb-" + std::to_string(lowPulseSlots[i]))) {
+                    vbEl->SetProperty("opacity", pvBuf);
+                }
+            }
         }
     }
 
@@ -6736,7 +6933,9 @@ void UiHost::PopulateCustomSlot(TacSlotVm& out, const std::string& key, int hp, 
     if (key == "hp") {
         out.tag = "HP";
         out.value = std::to_string(hp);
-        out.accent = dmLowHealth_ ? "alert" : (hp > baseHp ? "green" : "");
+        out.accent = (hp > 0 && hp * 100 <= baseHp * 25)
+                         ? "alert"
+                         : ((hp > 0 && hp * 100 <= baseHp * 50) ? "orange" : (hp > baseHp ? "green" : ""));
     } else if (key == "ap") {
         out.tag = "AP";
         out.value = std::to_string(ap);
@@ -6938,8 +7137,16 @@ void UiHost::SyncModelAndMotion() {
 
     // --- Health: 0..baseHp orange, >baseHp green over-health extension ---
     int hp = (std::max)(0, s.health);
+    if (prevVitalsHealth_ >= 0 && hp != prevVitalsHealth_) {
+        hpFlashAt_ = s.elapsedTime;
+        hpFlashDir_ = (hp < prevVitalsHealth_) ? -1 : 1;
+    }
+    prevVitalsHealth_ = hp;
     float trailHp = (std::max)(static_cast<float>(hp), s.trailingHealth);
-    setVar(dmLowHealth_, (hp * 100 <= baseHp * 30), "low_health");
+    const bool isCritHp = (hp > 0 && hp * 100 <= baseHp * 25);
+    const bool isWarnHp = (hp > 0 && !isCritHp && hp * 100 <= baseHp * 50);
+    setVar(dmWarnHealth_, isWarnHp, "warn_health");
+    setVar(dmLowHealth_, isCritHp, "low_health");
     setVar(dmHasOverHealth_, (hp > baseHp), "has_over_health");
 
     if (dmHasOverHealth_) {
@@ -6958,6 +7165,10 @@ void UiHost::SyncModelAndMotion() {
 
     // --- Armor: 10 white base segments + dynamically compressed blue barcode bonus segments ---
     int ap = (std::max)(0, s.armor);
+    if (prevVitalsArmor_ >= 0 && ap != prevVitalsArmor_) {
+        apFlashAt_ = s.elapsedTime;
+        apFlashDir_ = (ap < prevVitalsArmor_) ? -1 : 1;
+    }
     if (prevVitalsArmor_ > 0 && ap == 0) {
         armorBreakFlashAt_ = s.elapsedTime;
     }
@@ -7123,28 +7334,91 @@ void UiHost::SyncModelAndMotion() {
             }
         }
 
-        // Restrained Division 2 critical HP breathing edge / armor-break flash along left weapon tile edge
+        // Restrained Division 2 two-tier low-HP breathing edge (<=50% gentle amber, <=25% accelerated red) / armor-break cyan flash
         if (Rml::Element* edgeEl = vitalsDoc_->GetElementById("vitals-alert-edge")) {
             const float brkAge = static_cast<float>(s.elapsedTime - armorBreakFlashAt_);
             const bool brkActive = (brkAge >= 0.0f && brkAge < 0.55f);
             float edgeOp = 0.0f;
             bool isShatter = false;
+            bool isWarnEdge = false;
             if (brkActive) {
                 const float bt = 1.0f - (brkAge / 0.55f);
                 edgeOp = bt * bt * 0.95f;
                 isShatter = true;
             }
             if (dmLowHealth_) {
-                const float breath = 0.35f + 0.60f * (0.5f + 0.5f * std::sin(static_cast<float>(s.elapsedTime) * 5.2f));
+                const float breath = 0.35f + 0.60f * (0.5f + 0.5f * std::sin(static_cast<float>(s.elapsedTime) * 6.4f));
                 if (breath >= edgeOp) {
                     edgeOp = breath;
                     isShatter = false;
+                    isWarnEdge = false;
+                }
+            } else if (dmWarnHealth_) {
+                const float breath = 0.18f + 0.44f * (0.5f + 0.5f * std::sin(static_cast<float>(s.elapsedTime) * 3.1f));
+                if (breath >= edgeOp) {
+                    edgeOp = breath;
+                    isShatter = false;
+                    isWarnEdge = true;
                 }
             }
             edgeEl->SetClass("shatter", isShatter);
+            edgeEl->SetClass("warn", isWarnEdge);
             char eOp[20];
             std::snprintf(eOp, sizeof(eOp), "%.2f", edgeOp);
             SetPropCached(edgeEl, "vedge.o", "opacity", eOp);
+        }
+
+        // Reactive HP/AP tile background feedback (damage=red, heal=green, armor+=blue,
+        // HP <= 50% gentle amber breathing, HP <= 25% accelerated critical red breathing!)
+        static constexpr const char* kSlotCellIds[4] = {"slot-cell-0", "slot-cell-1", "slot-cell-2", "slot-cell-3"};
+        static constexpr const char* kSlotBgKeys[4] = {"scell.bg.0", "scell.bg.1", "scell.bg.2", "scell.bg.3"};
+        const double now = s.elapsedTime;
+        for (int si = 0; si < 4; ++si) {
+            const std::string& sk = slotKeys[si];
+            if (Rml::Element* cellEl = vitalsDoc_->GetElementById(kSlotCellIds[si])) {
+                int bgR = 0, bgG = 0, bgB = 0, bgA = 0;
+                if (sk == "hp") {
+                    // Base two-tier low-HP breathing (<= 50% gentle amber, <= 25% faster critical red)
+                    if (hp > 0 && hp * 100 <= baseHp * 25) {
+                        const float wave = 0.5f + 0.5f * std::sin(static_cast<float>(now) * 6.4f);
+                        bgR = 255; bgG = 42; bgB = 36;
+                        bgA = static_cast<int>(38.0f + wave * 90.0f);
+                    } else if (hp > 0 && hp * 100 <= baseHp * 50) {
+                        const float wave = 0.5f + 0.5f * std::sin(static_cast<float>(now) * 3.1f);
+                        bgR = 255; bgG = 136; bgB = 24;
+                        bgA = static_cast<int>(16.0f + wave * 52.0f);
+                    }
+                    // Transient HP delta flash (drop=red, gain=green) overrides while stronger
+                    const float age = static_cast<float>(now - hpFlashAt_);
+                    if (age >= 0.0f && age < 0.38f && hpFlashDir_ != 0) {
+                        const float t = 1.0f - (age / 0.38f);
+                        const float f = t * t;
+                        const int fA = static_cast<int>(f * ((hpFlashDir_ < 0) ? 148.0f : 132.0f));
+                        if (fA > bgA || hpFlashDir_ > 0) {
+                            if (hpFlashDir_ < 0) { bgR = 255; bgG = 46; bgB = 40; bgA = fA; }
+                            else                 { bgR = 48;  bgG = 232; bgB = 128; bgA = fA; }
+                        }
+                    }
+                } else if (sk == "ap") {
+                    const float age = static_cast<float>(now - apFlashAt_);
+                    if (age >= 0.0f && age < 0.38f && apFlashDir_ != 0) {
+                        const float t = 1.0f - (age / 0.38f);
+                        const float f = t * t;
+                        const int fA = static_cast<int>(f * ((apFlashDir_ < 0) ? 142.0f : 138.0f));
+                        if (apFlashDir_ < 0) { bgR = 255; bgG = 46; bgB = 40; bgA = fA; }
+                        else                 { bgR = 54;  bgG = 188; bgB = 255; bgA = fA; }
+                    }
+                }
+                char bgBuf[40];
+                if (bgA > 0) {
+                    // Quantize alpha by 3 to avoid redundant paint dirties on imperceptible 1/255 changes
+                    const int qA = (bgA / 3) * 3;
+                    std::snprintf(bgBuf, sizeof(bgBuf), "rgba(%d, %d, %d, %d)", bgR, bgG, bgB, (std::max)(3, qA));
+                } else {
+                    std::snprintf(bgBuf, sizeof(bgBuf), "rgba(0, 0, 0, 0)");
+                }
+                SetPropCached(cellEl, kSlotBgKeys[si], "background-color", bgBuf);
+            }
         }
     }
 

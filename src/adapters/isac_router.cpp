@@ -1,4 +1,5 @@
 #include "adapters/isac_router.h"
+#include "core/plugin.h"
 
 #include <algorithm>
 #include <cctype>
@@ -80,7 +81,7 @@ void IsacRouter::SplitTitleSubtitle(const std::string& raw, std::string& outTitl
 
 bool IsacRouter::HandleMessage(const RawHudTextMessage& msg) {
     const std::string cleaned = TrimCopy(msg.text);
-    const int idx = std::clamp(msg.channel - 5, 0, 3);
+    const int idx = std::clamp(msg.channel - 1, 0, 7);
     ChannelTracker& tr = trackers_[static_cast<size_t>(idx)];
 
     // Empty message clears any active objective on that channel
@@ -92,10 +93,43 @@ bool IsacRouter::HandleMessage(const RawHudTextMessage& msg) {
         return true;
     }
 
+    const bool isSingleLine = (cleaned.find('\n') == std::string::npos);
+
+    // Position-independent map-name watermark filter: if a single-line game_text is literally
+    // just the current map filename (e.g. "desastre_cap2" / "desastre_cap5"), consume silently
+    // anywhere on screen because our top-left radar rail already displays the current map name.
+    if (isSingleLine && !tr.isObjectiveChannel && g_engfuncs.pfnGetLevelName) {
+        const char* rawLevel = g_engfuncs.pfnGetLevelName();
+        if (rawLevel && rawLevel[0]) {
+            std::string mapStem(rawLevel);
+            size_t slash = mapStem.find_last_of("/\\");
+            if (slash != std::string::npos && slash + 1 < mapStem.size()) {
+                mapStem = mapStem.substr(slash + 1);
+            }
+            size_t dot = mapStem.rfind('.');
+            if (dot != std::string::npos) {
+                mapStem.resize(dot);
+            }
+            if (!mapStem.empty() && mapStem.size() == cleaned.size()) {
+                bool sameMap = true;
+                for (size_t i = 0; i < mapStem.size(); ++i) {
+                    if (std::tolower(static_cast<unsigned char>(mapStem[i])) !=
+                        std::tolower(static_cast<unsigned char>(cleaned[i]))) {
+                        sameMap = false;
+                        break;
+                    }
+                }
+                if (sameMap) {
+                    return true;
+                }
+            }
+        }
+    }
+
     // Bug #2 general filter: do NOT hijack transient weapon/plugin keybind micro-hints
     // (e.g. "E + R", "E/R", "[R]", "AUTO", or ultra-short holdTime micro-tips) into the top ISAC story banner.
     // Let vanilla render them natively in place while keeping real map game_text dialogue/objectives intact!
-    if (!tr.isObjectiveChannel && cleaned.find('\n') == std::string::npos) {
+    if (!tr.isObjectiveChannel && isSingleLine) {
         bool hasNonAscii = false;
         bool hasKeyHintPunct = false;
         int alphaNumCount = 0;
@@ -121,6 +155,36 @@ bool IsacRouter::HandleMessage(const RawHudTextMessage& msg) {
     const double now = msg.receivedAt;
     const double dt = now - tr.lastTime;
     tr.lastTime = now;
+
+    // Position-independent anti-loop guard:
+    // 1) A <-> B alternating map slogan/credit multi_managers -> show each once, then suppress.
+    // 2) A -> A -> A periodic repeating single-line watermark (dt 2..30s) -> suppress after 2 repeats.
+    if (isSingleLine && !tr.isObjectiveChannel) {
+        if (dt >= 0.0 && dt <= 30.0 &&
+            (cleaned == tr.lastTextA || cleaned == tr.lastTextB)) {
+            if (cleaned != tr.lastTextA) {
+                // Alternated back to the previous slogan text (A -> B -> A)
+                tr.lastTextB = tr.lastTextA;
+                tr.lastTextA = cleaned;
+                ++tr.altLoopHits;
+                tr.sameLoopHits = 0;
+            } else if (!tr.lastTextB.empty() && tr.altLoopHits > 0) {
+                // Repeated refresh inside an already-detected A <-> B loop
+                ++tr.altLoopHits;
+            } else if (dt >= 2.0) {
+                // Periodic identical repeat (e.g. 6s repeating author watermark)
+                ++tr.sameLoopHits;
+            }
+            if (tr.altLoopHits >= 1 || tr.sameLoopHits >= 2) {
+                return true;
+            }
+        } else {
+            tr.lastTextB = tr.lastTextA;
+            tr.lastTextA = cleaned;
+            tr.altLoopHits = 0;
+            tr.sameLoopHits = 0;
+        }
+    }
 
     if (dt >= 0.0 && dt <= 1.65) {
         ++tr.rapidUpdates;

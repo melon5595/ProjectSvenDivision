@@ -94,6 +94,8 @@ private:
     void UpdateScoreboardMouse(int uiWidth, int uiHeight);
     void ReleaseScoreboardMouse();
     void SyncCaptionModChatPanel(int viewportWidth, int viewportHeight);
+    void SnapshotCaptionModChatBounds();
+    void RestoreCaptionModChatPanel();
     void ReleaseTextMenuMouse();
     void EnsureChatWheelHook(HWND hwnd);
     void UnhookChatWheel();
@@ -202,10 +204,15 @@ private:
     bool wasHudVisible_ = false;
     int prevVitalsWeaponId_ = -1;
     int prevVitalsClip_ = -1;
+    int prevVitalsHealth_ = -1;
     int prevVitalsArmor_ = -1;
     double ammoPulseAt_ = -100.0;
     bool ammoPulseIsReload_ = false;
     double armorBreakFlashAt_ = -100.0;
+    double hpFlashAt_ = -100.0;
+    int hpFlashDir_ = 0; // -1=damage(red), +1=heal(green)
+    double apFlashAt_ = -100.0;
+    int apFlashDir_ = 0; // -1=damage(red), +1=gain(blue)
     std::string lastMainMotionTransform_;
 
     struct SquadAnimSlot {
@@ -222,11 +229,14 @@ private:
     SquadAnimSlot squadAnim_[33]{};
     float squadAppear_ = 0.0f;
     bool squadWasShown_ = false;
+    double lastSquadDomAt_ = -100.0;
+    size_t lastSquadCount_ = 0;
 
     // Reactive RmlUi DataModel fields (Division 2 frosted cluster)
     float dmHealthPct_ = 100.0f;
     float dmOverHealthPct_ = 0.0f;
     float dmTrailPct_ = 100.0f;
+    bool dmWarnHealth_ = false;
     bool dmLowHealth_ = false;
     bool dmHasOverHealth_ = false;
     std::string dmOverHealthText_;
@@ -310,6 +320,13 @@ private:
     int sbLastUiW_ = 1280;
     int sbLastUiH_ = 720;
     double lastNpWpnSwitchStamp_ = -100.0;
+    struct CapPanelBounds {
+        bool valid = false;
+        int x = 0;
+        int y = 0;
+        int w = 0;
+        int h = 0;
+    };
     unsigned int capChatDialog_ = 0;
     unsigned int capChatHistory_ = 0;
     unsigned int capChatInputLine_ = 0;
@@ -323,6 +340,13 @@ private:
     int capTargetH_ = 26;
     int capPromptW_ = 44;
     bool capChatHiddenHistory_ = false;
+    CapPanelBounds capOrigDlg_{};
+    int capOrigDlgMinW_ = 0;
+    int capOrigDlgMinH_ = 0;
+    CapPanelBounds capOrigHist_{};
+    CapPanelBounds capOrigLine_{};
+    CapPanelBounds capOrigPrompt_{};
+    CapPanelBounds capOrigInput_{};
     double tmenuReleaseGraceUntil_ = -100.0;
     double lastChatInputQueryAt_ = -100.0;
     double chatInspectUntil_ = -100.0;

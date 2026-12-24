@@ -112,6 +112,22 @@ private:
     std::string lastTopRml_;
     std::string lastScrollRml_;
     std::string lastDragRml_;
+
+    // Dirty-state caches to prevent 144Hz full RmlUi drawer layout invalidation while Home is open
+    float lastAppliedDrawerAnim_ = -1.0f;
+    float lastAppliedToolbarAnim_ = -1.0f;
+    float lastAppliedTabAnim_ = -1.0f;
+    int lastCursorX_ = -9999;
+    int lastCursorY_ = -9999;
+    int lastCursorVis_ = -1;
+    int lastDragOvOp_ = -1;
+    std::string lastDtbLabel_;
+    std::string lastDtbBridge_;
+    std::string lastDtbExpand_;
+    std::string lastDtbExit_;
+    std::string lastDrawerHint_;
+    bool menuDirty_ = true;
+    double lastMenuSyncAt_ = -100.0;
 };
 
 } // namespace sdiv

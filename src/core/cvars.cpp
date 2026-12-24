@@ -34,13 +34,12 @@ void AppendLogLine(const char* prefix, const char* text) {
 }
 
 void CmdReloadUi() {
-    Log("Reloading UI documents, stylesheets, language pack, and chat_colors.ini...\n");
-    SystemUiRouter::Instance().LoadFriendChatColors();
+    Log("Reloading UI documents, stylesheets, and language pack...\n");
     UiHost::Instance().RequestReload();
 }
 
 void CmdVersion() {
-    Log("ProjectSvenDivision v0.9.21 (The Division 2 Stylized Frosted Holographic HUD + Open Bridge)\n");
+    Log("ProjectSvenDivision v0.9.22 (The Division 2 Stylized Frosted Holographic HUD + Open Bridge)\n");
 }
 
 void CmdMenu() {
@@ -265,7 +264,6 @@ void DispatchNativePreviewSamples() {
 }
 
 void DispatchBridgePreviewSamples() {
-    TriggerSampleWidget();
     TriggerSampleWorldDmg();
 }
 
@@ -289,9 +287,12 @@ void ResetLayoutCvarsToDefault() {
     SetCvarFloat("sdiv_hud_1p_y", 70.0f);
     SetCvarFloat("sdiv_hud_3p_x", 51.0f);
     SetCvarFloat("sdiv_hud_3p_y", 65.0f);
+    SetCvarFloat("sdiv_minimap_x", 1.8f);
+    SetCvarFloat("sdiv_minimap_y", 2.2f);
+    SetCvarFloat("sdiv_rail_x", -1.0f);
+    SetCvarFloat("sdiv_rail_y", 2.2f);
     SetCvarFloat("sdiv_chat_x", 1.8f);
     SetCvarFloat("sdiv_chat_y", 87.5f);
-    SetCvarFloat("sdiv_chat_friend_colors", 1.0f);
     SetCvarFloat("sdiv_chat_width", 430.0f);
     SetCvarFloat("sdiv_chat_font", 16.0f);
     SetCvarFloat("sdiv_chat_lines", 6.0f);
@@ -399,7 +400,6 @@ void ResetAllCvarsToDefault() {
     SetCvarFloat("sdiv_chat_scale", 1.10f);
     SetCvarFloat("sdiv_chat_x", 1.8f);
     SetCvarFloat("sdiv_chat_y", 87.5f);
-    SetCvarFloat("sdiv_chat_friend_colors", 1.0f);
     SetCvarFloat("sdiv_scoreboard", 1.0f);
     SetCvarFloat("sdiv_sb_avatar", 1.0f);
     SetCvarFloat("sdiv_sb_vitals", 1.0f);
@@ -429,10 +429,17 @@ void ResetAllCvarsToDefault() {
     SetCvarFloat("sdiv_hud_1p_y", 70.0f);
     SetCvarFloat("sdiv_hud_3p_x", 51.0f);
     SetCvarFloat("sdiv_hud_3p_y", 65.0f);
+    SetCvarFloat("sdiv_minimap_x", 1.8f);
+    SetCvarFloat("sdiv_minimap_y", 2.2f);
+    SetCvarFloat("sdiv_rail_x", -1.0f);
+    SetCvarFloat("sdiv_rail_y", 2.2f);
     SetCvarFloat("sdiv_hud_scale", 1.0f);
     SetCvarFloat("sdiv_minimap_x", 1.8f);
     SetCvarFloat("sdiv_minimap_y", 2.2f);
     SetCvarFloat("sdiv_minimap_scale", 1.0f);
+    SetCvarFloat("sdiv_rail_x", -1.0f);
+    SetCvarFloat("sdiv_rail_y", 2.2f);
+    SetCvarFloat("sdiv_rail_scale", 1.0f);
     SetCvarFloat("sdiv_squad_x", 97.2f);
     SetCvarFloat("sdiv_squad_y", 80.5f);
     SetCvarFloat("sdiv_squad_scale", 1.0f);
@@ -576,7 +583,6 @@ void RegisterCvarsAndCommands() {
     g_cvars.chatScale = g_engfuncs.pfnRegisterVariable("sdiv_chat_scale", "1.10", FCVAR_CLIENTDLL | FCVAR_ARCHIVE);
     g_cvars.chatX = g_engfuncs.pfnRegisterVariable("sdiv_chat_x", "1.8", FCVAR_CLIENTDLL | FCVAR_ARCHIVE);
     g_cvars.chatY = g_engfuncs.pfnRegisterVariable("sdiv_chat_y", "87.5", FCVAR_CLIENTDLL | FCVAR_ARCHIVE);
-    g_cvars.chatFriendColors = g_engfuncs.pfnRegisterVariable("sdiv_chat_friend_colors", "1", FCVAR_CLIENTDLL | FCVAR_ARCHIVE);
     g_cvars.scoreboard = g_engfuncs.pfnRegisterVariable("sdiv_scoreboard", "1", FCVAR_CLIENTDLL | FCVAR_ARCHIVE);
     g_cvars.sbAvatar = g_engfuncs.pfnRegisterVariable("sdiv_sb_avatar", "1", FCVAR_CLIENTDLL | FCVAR_ARCHIVE);
     g_cvars.sbVitals = g_engfuncs.pfnRegisterVariable("sdiv_sb_vitals", "1", FCVAR_CLIENTDLL | FCVAR_ARCHIVE);
@@ -606,6 +612,9 @@ void RegisterCvarsAndCommands() {
     g_cvars.minimapX = g_engfuncs.pfnRegisterVariable("sdiv_minimap_x", "1.8", FCVAR_CLIENTDLL | FCVAR_ARCHIVE);
     g_cvars.minimapY = g_engfuncs.pfnRegisterVariable("sdiv_minimap_y", "2.2", FCVAR_CLIENTDLL | FCVAR_ARCHIVE);
     g_cvars.minimapScale = g_engfuncs.pfnRegisterVariable("sdiv_minimap_scale", "1.0", FCVAR_CLIENTDLL | FCVAR_ARCHIVE);
+    g_cvars.railX = g_engfuncs.pfnRegisterVariable("sdiv_rail_x", "-1.0", FCVAR_CLIENTDLL | FCVAR_ARCHIVE);
+    g_cvars.railY = g_engfuncs.pfnRegisterVariable("sdiv_rail_y", "2.2", FCVAR_CLIENTDLL | FCVAR_ARCHIVE);
+    g_cvars.railScale = g_engfuncs.pfnRegisterVariable("sdiv_rail_scale", "1.0", FCVAR_CLIENTDLL | FCVAR_ARCHIVE);
     g_cvars.squadX = g_engfuncs.pfnRegisterVariable("sdiv_squad_x", "97.2", FCVAR_CLIENTDLL | FCVAR_ARCHIVE);
     g_cvars.squadY = g_engfuncs.pfnRegisterVariable("sdiv_squad_y", "80.5", FCVAR_CLIENTDLL | FCVAR_ARCHIVE);
     g_cvars.squadScale = g_engfuncs.pfnRegisterVariable("sdiv_squad_scale", "1.0", FCVAR_CLIENTDLL | FCVAR_ARCHIVE);
@@ -749,7 +758,6 @@ float GetChatAlpha() { return std::clamp(g_cvars.chatAlpha ? g_cvars.chatAlpha->
 float GetChatScale() { return std::clamp((g_cvars.chatScale ? g_cvars.chatScale->value : 1.10f) * GetOverlayScale(), 0.75f, 1.80f); }
 float GetChatXPercent() { return std::clamp(g_cvars.chatX ? g_cvars.chatX->value : 1.8f, 0.5f, 75.0f); }
 float GetChatYPercent() { return std::clamp(g_cvars.chatY ? g_cvars.chatY->value : 87.5f, 20.0f, 98.0f); }
-bool IsChatFriendColorsEnabled() { return !g_cvars.chatFriendColors || g_cvars.chatFriendColors->value != 0.0f; }
 bool IsScoreboardEnabled() { return IsPluginEnabled() && (!g_cvars.scoreboard || g_cvars.scoreboard->value != 0.0f); }
 bool IsScoreboardAvatarEnabled() { return !g_cvars.sbAvatar || g_cvars.sbAvatar->value != 0.0f; }
 bool IsScoreboardVitalsEnabled() { return !g_cvars.sbVitals || g_cvars.sbVitals->value != 0.0f; }
@@ -780,9 +788,13 @@ float GetHud1pYPercent() { return std::clamp(g_cvars.hud1pY ? g_cvars.hud1pY->va
 float GetHud3pXPercent() { return std::clamp(g_cvars.hud3pX ? g_cvars.hud3pX->value : 51.0f, 2.0f, 88.0f); }
 float GetHud3pYPercent() { return std::clamp(g_cvars.hud3pY ? g_cvars.hud3pY->value : 65.0f, 5.0f, 92.0f); }
 float GetHudScale() { return std::clamp(g_cvars.hudScale ? g_cvars.hudScale->value : 1.0f, 0.60f, 1.55f); }
-float GetMinimapXPercent() { return std::clamp(g_cvars.minimapX ? g_cvars.minimapX->value : 1.8f, 0.5f, 75.0f); }
-float GetMinimapYPercent() { return std::clamp(g_cvars.minimapY ? g_cvars.minimapY->value : 2.2f, 0.5f, 75.0f); }
+float GetMinimapXPercent() { return std::clamp(g_cvars.minimapX ? g_cvars.minimapX->value : 1.8f, 0.5f, 90.0f); }
+float GetMinimapYPercent() { return std::clamp(g_cvars.minimapY ? g_cvars.minimapY->value : 2.2f, 0.5f, 86.0f); }
 float GetMinimapScale() { return std::clamp((g_cvars.minimapScale ? g_cvars.minimapScale->value : 1.0f) * GetEffectiveOverlayScale(), 0.70f, 2.00f); }
+bool IsRailAutoX() { return !g_cvars.railX || g_cvars.railX->value < 0.0f; }
+float GetRailXPercent() { return std::clamp(g_cvars.railX ? g_cvars.railX->value : 12.0f, 0.5f, 80.0f); }
+float GetRailYPercent() { return std::clamp(g_cvars.railY ? g_cvars.railY->value : 2.2f, 0.5f, 85.0f); }
+float GetRailScale() { return std::clamp((g_cvars.railScale ? g_cvars.railScale->value : 1.0f) * GetEffectiveOverlayScale(), 0.65f, 2.05f); }
 float GetSquadXPercent() { return std::clamp(g_cvars.squadX ? g_cvars.squadX->value : 97.2f, 20.0f, 99.0f); }
 float GetSquadYPercent() { return std::clamp(g_cvars.squadY ? g_cvars.squadY->value : 80.5f, 20.0f, 96.0f); }
 float GetSquadScale() { return std::clamp((g_cvars.squadScale ? g_cvars.squadScale->value : 1.0f) * GetEffectiveOverlayScale(), 0.65f, 2.05f); }

@@ -228,6 +228,20 @@ void ConfigMenu::AttachDocument(Rml::Context* ctx, Rml::ElementDocument* doc) {
     lastScrollRml_.clear();
     lastDragRml_.clear();
     lastRenderedTab_ = -1;
+    lastAppliedDrawerAnim_ = -1.0f;
+    lastAppliedToolbarAnim_ = -1.0f;
+    lastAppliedTabAnim_ = -1.0f;
+    lastCursorX_ = -9999;
+    lastCursorY_ = -9999;
+    lastCursorVis_ = -1;
+    lastDragOvOp_ = -1;
+    lastDtbLabel_.clear();
+    lastDtbBridge_.clear();
+    lastDtbExpand_.clear();
+    lastDtbExit_.clear();
+    lastDrawerHint_.clear();
+    menuDirty_ = true;
+    lastMenuSyncAt_ = -100.0;
     sliderDrag_ = ActiveSliderDrag{};
     hasPendingScrollRestore_ = false;
     if (doc_) {
@@ -257,6 +271,7 @@ void ConfigMenu::DetachDocument() {
 void ConfigMenu::Open() {
     if (isOpen_) return;
     isOpen_ = true;
+    menuDirty_ = true;
     draggingId_.clear();
     sliderDrag_ = ActiveSliderDrag{};
     mouseBtnDown_[0] = false;
@@ -414,6 +429,7 @@ void ConfigMenu::HandleMouseButton(int button, bool down) {
                         draggingId_ = it->id;
                         dragGrabOffX_ = static_cast<float>(mouseX_) - it->xPx;
                         dragGrabOffY_ = static_cast<float>(mouseY_) - it->yPx;
+                        menuDirty_ = true;
                         return;
                     }
                 }
@@ -423,7 +439,10 @@ void ConfigMenu::HandleMouseButton(int button, bool down) {
                 context_->ProcessMouseButtonDown(0, 0);
             }
         } else {
-            draggingId_.clear();
+            if (!draggingId_.empty()) {
+                draggingId_.clear();
+                menuDirty_ = true;
+            }
             if (sliderDrag_.active) {
                 sliderDrag_.active = false;
                 // Force clean sync on next frame (preserving scrollTop) after finishing in-place drag
@@ -459,6 +478,7 @@ void ConfigMenu::HandleMouseWheel(float delta) {
                     float next = std::clamp(std::round((cur + step) * 20.0f) / 20.0f, 0.60f, 1.55f);
                     SetCvarFloat(it->cvarScale, next);
                 }
+                menuDirty_ = true;
                 return;
             }
         }
@@ -522,6 +542,7 @@ void ConfigMenu::ApplySliderDragAtX(float mx) {
 }
 
 void ConfigMenu::HandleAction(const std::string& act, Rml::Element* target, const Rml::Event& ev, bool isMouseDown) {
+    menuDirty_ = true;
     if (act == "close") {
         Close();
         return;
@@ -532,12 +553,10 @@ void ConfigMenu::HandleAction(const std::string& act, Rml::Element* target, cons
         sliderDrag_.active = false;
         if (dragMode_) {
             drawerCollapsed_ = true; // Auto-collapse left drawer so left-side HUDs are 100% uncovered!
-            const bool bridgeActive = ServerBridge::Instance().IsConnected();
-            showBridgeDrag_ = bridgeActive;
+            const bool hasBridgeWidgets =
+                ServerBridge::Instance().IsConnected() && !ServerBridge::Instance().GetWidgets().empty();
+            showBridgeDrag_ = hasBridgeWidgets;
             DispatchNativePreviewSamples();
-            if (bridgeActive) {
-                DispatchBridgePreviewSamples();
-            }
         } else {
             drawerCollapsed_ = false;
             showBridgeDrag_ = false;
@@ -545,9 +564,10 @@ void ConfigMenu::HandleAction(const std::string& act, Rml::Element* target, cons
         return;
     }
     if (act == "drag_bridge_toggle") {
-        showBridgeDrag_ = !showBridgeDrag_;
-        if (showBridgeDrag_) {
-            DispatchBridgePreviewSamples();
+        if (!ServerBridge::Instance().GetWidgets().empty()) {
+            showBridgeDrag_ = !showBridgeDrag_;
+        } else {
+            showBridgeDrag_ = false;
         }
         return;
     }
@@ -687,7 +707,6 @@ void ConfigMenu::HandleAction(const std::string& act, Rml::Element* target, cons
         else if (cmd == "grenade") TriggerSampleGrenade();
         else if (cmd == "reset_layout") ResetLayoutCvarsToDefault();
         else if (cmd == "reload") {
-            SystemUiRouter::Instance().LoadFriendChatColors();
             UiHost::Instance().RequestReload();
         }
     }
@@ -718,19 +737,39 @@ void ConfigMenu::BuildDragTargets(int uiWidth, int uiHeight, float uiDpi) {
         dragTargets_.push_back(t);
     }
 
-    // 2. Top-Left Circular Minimap + Unified Info Rail
-    {
+    // 2a. Top-Left Circular Minimap (independent!)
+    if (IsMinimapEnabled()) {
         DragTarget t{};
         t.id = "minimap";
-        t.label = TrStr("drag.minimap", "\xE5\xB0\x8F\xE5\x9C\xB0\xE5\x9B\xBE\xE4\xB8\x8E\xE5\xB7\xA6\xE4\xB8\x8A\xE6\xA0\x8F");
+        t.label = TrStr("drag.minimap", "\xE9\x9B\xB7\xE8\xBE\xBE\xE5\xB0\x8F\xE5\x9C\xB0\xE5\x9B\xBE");
         t.cvarX = "sdiv_minimap_x";
         t.cvarY = "sdiv_minimap_y";
         t.cvarScale = "sdiv_minimap_scale";
         t.curScale = GetMinimapScale();
-        t.wPx = (IsMinimapEnabled() ? 496.0f : 348.0f) * t.curScale * uiDpi;
-        t.hPx = 152.0f * t.curScale * uiDpi;
+        t.wPx = 148.0f * t.curScale * uiDpi;
+        t.hPx = 148.0f * t.curScale * uiDpi;
         t.xPx = GetMinimapXPercent() * 0.01f * w;
         t.yPx = GetMinimapYPercent() * 0.01f * h;
+        t.anchorMode = 0;
+        dragTargets_.push_back(t);
+    }
+
+    // 2b. Top-Left Info & Notify Rail (Map Name / Objectives / HUD_PRINTNOTIFY - independently draggable!)
+    {
+        DragTarget t{};
+        t.id = "rail";
+        t.label = TrStr("drag.rail", "\xE5\xB7\xA6\xE4\xB8\x8A\xE4\xBF\xA1\xE6\x81\xAF\xE4\xB8\x8E\xE9\x80\x9A\xE7\x9F\xA5");
+        t.cvarX = "sdiv_rail_x";
+        t.cvarY = "sdiv_rail_y";
+        t.cvarScale = "sdiv_rail_scale";
+        t.curScale = GetRailScale();
+        t.wPx = 336.0f * t.curScale * uiDpi;
+        t.hPx = 138.0f * t.curScale * uiDpi;
+        float autoOffsetPct = IsMinimapEnabled() ? (164.0f * GetMinimapScale() * uiDpi * 100.0f / w) : 0.0f;
+        float rx = IsRailAutoX() ? std::clamp(GetMinimapXPercent() + autoOffsetPct, 0.5f, 80.0f) : GetRailXPercent();
+        float ry = IsRailAutoX() ? GetMinimapYPercent() : GetRailYPercent();
+        t.xPx = rx * 0.01f * w;
+        t.yPx = ry * 0.01f * h;
         t.anchorMode = 0;
         dragTargets_.push_back(t);
     }
@@ -754,8 +793,18 @@ void ConfigMenu::BuildDragTargets(int uiWidth, int uiHeight, float uiDpi) {
         dragTargets_.push_back(t);
     }
 
-    // 7. Weapon Gear Card (right-aligned edge matching XP / Squad / Credits!)
-    {
+    // 7. Native Weapon Card (Plan A: tightly wraps 282x72dp native card; hidden when a bridge weapon widget owns the slot!)
+    bool hasBridgeWpnWidget = false;
+    if (IsBridgeEnabled() && bridge.IsConnected()) {
+        for (const auto& bw : bridge.GetWidgets()) {
+            if (bw.hasWpnIcon && bridge.IsWidgetEnabled(bw.id)) {
+                hasBridgeWpnWidget = true;
+                break;
+            }
+        }
+    }
+    if (!hasBridgeWpnWidget) {
+        const bool hasLegacyTelWpn = IsBridgeEnabled() && bridge.GetWeaponTelemetryPanel() != nullptr;
         DragTarget t{};
         t.id = "wpn";
         t.label = TrStr("drag.wpn", "\xE6\xAD\xA6\xE5\x99\xA8\xE8\xA3\x85\xE5\xA4\x87\xE5\x8D\xA1");
@@ -763,8 +812,8 @@ void ConfigMenu::BuildDragTargets(int uiWidth, int uiHeight, float uiDpi) {
         t.cvarY = "sdiv_wpn_y";
         t.cvarScale = "sdiv_wpn_scale";
         t.curScale = GetWpnScale();
-        t.wPx = 448.0f * t.curScale * uiDpi;
-        t.hPx = 132.0f * t.curScale * uiDpi;
+        t.wPx = (hasLegacyTelWpn ? 356.0f : 282.0f) * t.curScale * uiDpi;
+        t.hPx = (hasLegacyTelWpn ? 128.0f : 72.0f) * t.curScale * uiDpi;
         t.xPx = GetWpnXPercent() * 0.01f * w - t.wPx;
         t.yPx = GetWpnYPercent() * 0.01f * h;
         t.anchorMode = 2; // right-top
@@ -967,78 +1016,112 @@ void ConfigMenu::UpdateAndSync(int viewportWidth, int viewportHeight, int uiWidt
     }
 
     // Smooth tab content fade + gentle rise (uses padding-top, NEVER transform, to keep glScissor clipping!)
+    // CRITICAL PERF: only write SetProperty while anim is moving — calling SetProperty("padding-top")
+    // at 144Hz when settled invalidates the entire 250-node #menu-scroll layout every single frame!
     if (tabAnim_ < 1.0f) {
         tabAnim_ = (std::min)(1.0f, tabAnim_ + dt * 7.5f);
     }
-    if (Rml::Element* scrollEl = doc_->GetElementById("menu-scroll")) {
-        const float tEase = EaseOutCubic(tabAnim_);
-        char tOp[20], tPad[24];
-        std::snprintf(tOp, sizeof(tOp), "%.2f", 0.15f + 0.85f * tEase);
-        std::snprintf(tPad, sizeof(tPad), "%.1fdp", (1.0f - tEase) * 8.0f);
-        scrollEl->SetProperty("opacity", tOp);
-        scrollEl->SetProperty("padding-top", tPad);
+    if (std::fabs(tabAnim_ - lastAppliedTabAnim_) > 0.0005f) {
+        lastAppliedTabAnim_ = tabAnim_;
+        if (Rml::Element* scrollEl = doc_->GetElementById("menu-scroll")) {
+            const float tEase = EaseOutCubic(tabAnim_);
+            char tOp[20], tPad[24];
+            std::snprintf(tOp, sizeof(tOp), "%.2f", 0.15f + 0.85f * tEase);
+            std::snprintf(tPad, sizeof(tPad), "%.1fdp", (1.0f - tEase) * 8.0f);
+            scrollEl->SetProperty("opacity", tOp);
+            scrollEl->SetProperty("padding-top", tPad);
+        }
     }
 
     // Apply smooth cubic slide-in / slide-out using `left` (NOT `transform`!) so RmlUi keeps
     // hardware glScissor clipping enabled on #menu-scroll and scrolled items NEVER bleed over header!
     float ease = EaseOutCubic(drawerAnim_);
-    if (Rml::Element* drawerEl = doc_->GetElementById("menu-drawer")) {
-        float offDp = -(1.0f - ease) * 416.0f;
-        char leftBuf[32], opBuf[24];
-        std::snprintf(leftBuf, sizeof(leftBuf), "%.1fdp", offDp);
-        std::snprintf(opBuf, sizeof(opBuf), "%.2f", ease);
-        drawerEl->SetProperty("left", leftBuf);
-        drawerEl->SetProperty("opacity", opBuf);
+    if (std::fabs(drawerAnim_ - lastAppliedDrawerAnim_) > 0.0005f) {
+        lastAppliedDrawerAnim_ = drawerAnim_;
+        if (Rml::Element* drawerEl = doc_->GetElementById("menu-drawer")) {
+            float offDp = -(1.0f - ease) * 416.0f;
+            char leftBuf[32], opBuf[24];
+            std::snprintf(leftBuf, sizeof(leftBuf), "%.1fdp", offDp);
+            std::snprintf(opBuf, sizeof(opBuf), "%.2f", ease);
+            drawerEl->SetProperty("left", leftBuf);
+            drawerEl->SetProperty("opacity", opBuf);
+        }
     }
-    if (Rml::Element* tbEl = doc_->GetElementById("drag-toolbar")) {
-        const bool showTb = (toolbarAnim_ > 0.01f);
-        tbEl->SetClass("hidden", !showTb);
-        if (showTb) {
-            const float tbEase = EaseOutCubic(toolbarAnim_);
-            char topBuf[24], tbOp[20];
-            std::snprintf(topBuf, sizeof(topBuf), "%.1fdp", -42.0f + tbEase * 56.0f);
-            std::snprintf(tbOp, sizeof(tbOp), "%.2f", tbEase);
-            tbEl->SetProperty("top", topBuf);
-            tbEl->SetProperty("opacity", tbOp);
+    if (std::fabs(toolbarAnim_ - lastAppliedToolbarAnim_) > 0.0005f) {
+        lastAppliedToolbarAnim_ = toolbarAnim_;
+        if (Rml::Element* tbEl = doc_->GetElementById("drag-toolbar")) {
+            const bool showTb = (toolbarAnim_ > 0.01f);
+            tbEl->SetClass("hidden", !showTb);
+            if (showTb) {
+                const float tbEase = EaseOutCubic(toolbarAnim_);
+                char topBuf[24], tbOp[20];
+                std::snprintf(topBuf, sizeof(topBuf), "%.1fdp", -42.0f + tbEase * 56.0f);
+                std::snprintf(tbOp, sizeof(tbOp), "%.2f", tbEase);
+                tbEl->SetProperty("top", topBuf);
+                tbEl->SetProperty("opacity", tbOp);
+            }
         }
     }
     if (Rml::Element* lblEl = doc_->GetElementById("dtb-label")) {
         const char* wantTxt = dragMode_
                                   ? Tr("menu.dtb.drag", "\xE8\x87\xAA\xE7\x94\xB1\xE6\x8B\x96\xE6\x8B\xBD\xE5\xB8\x83\xE5\xB1\x80\xE4\xB8\xAD \xC2\xB7 \xE6\x8B\x96\xE6\xA1\x86\xE7\xA7\xBB\xE5\x8A\xA8 / \xE6\xBB\x9A\xE8\xBD\xAE\xE7\xBC\xA9\xE6\x94\xBE")
                                   : Tr("menu.dtb.collapsed", "\xE9\x9D\xA2\xE6\x9D\xBF\xE5\xB7\xB2\xE6\x94\xB6\xE8\xB5\xB7");
-        if (lblEl->GetInnerRML() != wantTxt) {
+        if (lastDtbLabel_ != wantTxt) {
             lblEl->SetInnerRML(wantTxt);
+            lastDtbLabel_ = wantTxt;
         }
     }
     if (Rml::Element* brEl = doc_->GetElementById("dtb-bridge-toggle")) {
-        brEl->SetClass("hidden", !dragMode_);
+        const bool hasBridgeWidgets = !ServerBridge::Instance().GetWidgets().empty();
+        if (!hasBridgeWidgets) showBridgeDrag_ = false;
+        brEl->SetClass("hidden", !dragMode_ || !hasBridgeWidgets);
         brEl->SetClass("active", showBridgeDrag_);
         const char* wantBr = showBridgeDrag_
                                  ? Tr("menu.dtb.bridge_hide", "\xE9\x9A\x90\xE8\x97\x8F\xE6\xA1\xA5\xE6\x8E\xA5\xE6\xA8\xA1\xE5\x9D\x97")
                                  : Tr("menu.dtb.bridge_show", "+ \xE6\xA1\xA5\xE6\x8E\xA5\xE6\xA8\xA1\xE5\x9D\x97");
-        if (brEl->GetInnerRML() != wantBr) brEl->SetInnerRML(wantBr);
+        if (lastDtbBridge_ != wantBr) {
+            brEl->SetInnerRML(wantBr);
+            lastDtbBridge_ = wantBr;
+        }
     }
     if (Rml::Element* expEl = doc_->GetElementById("dtb-expand")) {
         const char* wantExp = Tr("menu.dtb.expand", "\xE5\xB1\x95\xE5\xBC\x80\xE9\x9D\xA2\xE6\x9D\xBF");
-        if (expEl->GetInnerRML() != wantExp) expEl->SetInnerRML(wantExp);
+        if (lastDtbExpand_ != wantExp) {
+            expEl->SetInnerRML(wantExp);
+            lastDtbExpand_ = wantExp;
+        }
     }
     if (Rml::Element* exitDragEl = doc_->GetElementById("dtb-exit-drag")) {
         exitDragEl->SetClass("hidden", !dragMode_);
         const char* wantExit = Tr("menu.dtb.exit_drag", "\xE9\x80\x80\xE5\x87\xBA\xE6\x8B\x96\xE6\x8B\xBD");
-        if (exitDragEl->GetInnerRML() != wantExit) exitDragEl->SetInnerRML(wantExit);
+        if (lastDtbExit_ != wantExit) {
+            exitDragEl->SetInnerRML(wantExit);
+            lastDtbExit_ = wantExit;
+        }
     }
     if (Rml::Element* hintEl = doc_->GetElementById("drawer-hint")) {
         const char* wantHint = Tr("menu.hint", "HOME / ESC \xE5\xBC\x80\xE5\x85\xB3\xE9\x9D\xA2\xE6\x9D\xBF  \xC2\xB7  \xE6\x8B\x96\xE6\x8B\xBD\xE4\xB8\x8E\xE9\x9D\xA2\xE6\x9D\xBF\xE5\x8F\xAF\xE7\x8B\xAC\xE7\xAB\x8B\xE6\x94\xB6\xE5\xB1\x95");
-        if (hintEl->GetInnerRML() != wantHint) hintEl->SetInnerRML(wantHint);
+        if (lastDrawerHint_ != wantHint) {
+            hintEl->SetInnerRML(wantHint);
+            lastDrawerHint_ = wantHint;
+        }
     }
-    if (Rml::Element* curEl = doc_->GetElementById("shd-cursor")) {
-        curEl->SetProperty("opacity", isOpen_ ? "1.0" : "0.0");
+    const int wantCurVis = isOpen_ ? 1 : 0;
+    if (wantCurVis != lastCursorVis_) {
+        lastCursorVis_ = wantCurVis;
+        if (Rml::Element* curEl = doc_->GetElementById("shd-cursor")) {
+            curEl->SetProperty("opacity", isOpen_ ? "1.0" : "0.0");
+        }
     }
     if (!isOpen_) {
-        if (Rml::Element* dragEl = doc_->GetElementById("drag-overlay")) {
-            char opBuf[24];
-            std::snprintf(opBuf, sizeof(opBuf), "%.2f", ease);
-            dragEl->SetProperty("opacity", opBuf);
+        const int opKey = static_cast<int>(std::lround(ease * 100.0f));
+        if (opKey != lastDragOvOp_) {
+            lastDragOvOp_ = opKey;
+            if (Rml::Element* dragEl = doc_->GetElementById("drag-overlay")) {
+                char opBuf[24];
+                std::snprintf(opBuf, sizeof(opBuf), "%.2f", ease);
+                dragEl->SetProperty("opacity", opBuf);
+            }
         }
         return;
     }
@@ -1069,63 +1152,89 @@ void ConfigMenu::UpdateAndSync(int viewportWidth, int viewportHeight, int uiWidt
         }
     }
 
-    if (context_) {
-        context_->ProcessMouseMove(mouseX_, mouseY_, 0);
+    const bool mouseMoved = (mouseX_ != lastCursorX_ || mouseY_ != lastCursorY_);
+    if (mouseMoved) {
+        lastCursorX_ = mouseX_;
+        lastCursorY_ = mouseY_;
+        if (context_) {
+            context_->ProcessMouseMove(mouseX_, mouseY_, 0);
+        }
+        if (Rml::Element* curEl = doc_->GetElementById("shd-cursor")) {
+            char xb[24], yb[24];
+            std::snprintf(xb, sizeof(xb), "%dpx", mouseX_);
+            std::snprintf(yb, sizeof(yb), "%dpx", mouseY_);
+            curEl->SetProperty("left", xb);
+            curEl->SetProperty("top", yb);
+        }
     }
 
     // Continuous 60fps smooth slider dragging while left mouse button is held
     if (sliderDrag_.active) {
         if (mouseBtnDown_[0]) {
-            ApplySliderDragAtX(static_cast<float>(mouseX_));
+            if (mouseMoved) {
+                ApplySliderDragAtX(static_cast<float>(mouseX_));
+            }
         } else {
             sliderDrag_.active = false;
             lastScrollRml_.clear();
+            menuDirty_ = true;
         }
     }
 
-    if (Rml::Element* dragEl = doc_->GetElementById("drag-overlay")) {
-        dragEl->SetProperty("opacity", "1.0");
+    if (lastDragOvOp_ != 100) {
+        lastDragOvOp_ = 100;
+        if (Rml::Element* dragEl = doc_->GetElementById("drag-overlay")) {
+            dragEl->SetProperty("opacity", "1.0");
+        }
     }
 
-    BuildDragTargets(uiWidth, uiHeight, lastUiDpi_);
+    bool draggedNow = false;
+    if (dragMode_) {
+        BuildDragTargets(uiWidth, uiHeight, lastUiDpi_);
 
-    // Active drag update (60fps live CVar write)
-    if (dragMode_ && !draggingId_.empty()) {
-        for (const auto& t : dragTargets_) {
-            if (t.id == draggingId_) {
-                float newLeft = static_cast<float>(mouseX_) - dragGrabOffX_;
-                float newTop = static_cast<float>(mouseY_) - dragGrabOffY_;
-                float anchorX = newLeft;
-                float anchorY = newTop;
-                if (t.anchorMode == 1) anchorX = newLeft + t.wPx * 0.5f;
-                else if (t.anchorMode == 2) anchorX = newLeft + t.wPx;
-                else if (t.anchorMode == 3) { anchorX = newLeft + t.wPx; anchorY = newTop + t.hPx; }
-                else if (t.anchorMode == 4) { anchorX = newLeft; anchorY = newTop + t.hPx; }
+        // Active drag update (60fps live CVar write)
+        if (!draggingId_.empty() && mouseMoved) {
+            for (const auto& t : dragTargets_) {
+                if (t.id == draggingId_) {
+                    float newLeft = static_cast<float>(mouseX_) - dragGrabOffX_;
+                    float newTop = static_cast<float>(mouseY_) - dragGrabOffY_;
+                    float anchorX = newLeft;
+                    float anchorY = newTop;
+                    if (t.anchorMode == 1) anchorX = newLeft + t.wPx * 0.5f;
+                    else if (t.anchorMode == 2) anchorX = newLeft + t.wPx;
+                    else if (t.anchorMode == 3) { anchorX = newLeft + t.wPx; anchorY = newTop + t.hPx; }
+                    else if (t.anchorMode == 4) { anchorX = newLeft; anchorY = newTop + t.hPx; }
 
-                float pctX = std::clamp(anchorX * 100.0f / static_cast<float>(uiWidth), 0.8f, 99.0f);
-                float pctY = std::clamp(anchorY * 100.0f / static_cast<float>(uiHeight), 0.8f, 98.0f);
-                if (!t.widgetId.empty()) {
-                    ServerBridge::Instance().SetWidgetPos(t.widgetId, pctX, pctY);
-                } else {
-                    SetCvarFloat(t.cvarX, pctX);
-                    SetCvarFloat(t.cvarY, pctY);
+                    float pctX = std::clamp(anchorX * 100.0f / static_cast<float>(uiWidth), 0.8f, 99.0f);
+                    float pctY = std::clamp(anchorY * 100.0f / static_cast<float>(uiHeight), 0.8f, 98.0f);
+                    if (!t.widgetId.empty()) {
+                        ServerBridge::Instance().SetWidgetPos(t.widgetId, pctX, pctY);
+                    } else {
+                        // Decouple auto-docked info/notify rail on first minimap drag so moving minimap doesn't pull it along!
+                        if (t.id == "minimap" && IsRailAutoX()) {
+                            const float autoOffPct = 164.0f * GetMinimapScale() * lastUiDpi_ * 100.0f / static_cast<float>(uiWidth);
+                            SetCvarFloat("sdiv_rail_x", std::clamp(GetMinimapXPercent() + autoOffPct, 0.5f, 80.0f));
+                            SetCvarFloat("sdiv_rail_y", GetMinimapYPercent());
+                        }
+                        SetCvarFloat(t.cvarX, pctX);
+                        SetCvarFloat(t.cvarY, pctY);
+                    }
+                    BuildDragTargets(uiWidth, uiHeight, lastUiDpi_);
+                    draggedNow = true;
+                    break;
                 }
-                BuildDragTargets(uiWidth, uiHeight, lastUiDpi_);
-                break;
             }
         }
     }
 
-    // Move custom holographic cursor
-    if (Rml::Element* curEl = doc_->GetElementById("shd-cursor")) {
-        char xb[24], yb[24];
-        std::snprintf(xb, sizeof(xb), "%dpx", mouseX_);
-        std::snprintf(yb, sizeof(yb), "%dpx", mouseY_);
-        curEl->SetProperty("left", xb);
-        curEl->SetProperty("top", yb);
+    // Throttle idle SyncMenuDom string generation to 10Hz; still 0ms immediate on any click/drag/tab/wheel!
+    const double now = GetHudState().elapsedTime;
+    const bool dueSync = menuDirty_ || draggedNow || (now - lastMenuSyncAt_ >= 0.10) || (now < lastMenuSyncAt_);
+    if (dueSync) {
+        menuDirty_ = false;
+        lastMenuSyncAt_ = now;
+        SyncMenuDom(uiWidth, uiHeight, lastUiDpi_);
     }
-
-    SyncMenuDom(uiWidth, uiHeight, lastUiDpi_);
 }
 
 void ConfigMenu::PostContextUpdate() {
@@ -1381,7 +1490,7 @@ void ConfigMenu::SyncMenuDom(int /*viewportWidth*/, int /*viewportHeight*/, floa
                 rml += "</div>";
             }
             rml += MakeSliderRow("sdiv_minimap_lidar_alpha", Tr("lbl.minimap_lidar_alpha", "\xE9\x9B\xB7\xE8\xBE\xBE\xE5\xA2\x99\xE5\xA3\x81\xE4\xBA\xAE\xE5\xBA\xA6"), GetMinimapLidarAlpha(), 0.25f, 1.50f, 0.05f, "%.2f");
-            rml += MakeSliderRow("sdiv_minimap_scale", Tr("lbl.minimap_scale", "\xE5\xB0\x8F\xE5\x9C\xB0\xE5\x9B\xBE\xE4\xB8\x8E\xE5\xB7\xA6\xE4\xB8\x8A\xE6\xA0\x8F\xE7\xBC\xA9\xE6\x94\xBE"), g_engfuncs.pfnGetCvarFloat ? g_engfuncs.pfnGetCvarFloat("sdiv_minimap_scale") : 1.0f, 0.65f, 1.50f, 0.05f, "%.2fx");
+            rml += MakeSliderRow("sdiv_minimap_scale", Tr("lbl.minimap_scale", "\xE5\xB0\x8F\xE5\x9C\xB0\xE5\x9B\xBE\xE7\xBC\xA9\xE6\x94\xBE"), g_engfuncs.pfnGetCvarFloat ? g_engfuncs.pfnGetCvarFloat("sdiv_minimap_scale") : 1.0f, 0.65f, 1.50f, 0.05f, "%.2fx");
             rml += "</div>";
 
             // Card 2: 队友列表 (2D 小队栏)
@@ -1510,7 +1619,6 @@ void ConfigMenu::SyncMenuDom(int /*viewportWidth*/, int /*viewportHeight*/, floa
             }
             rml += MakeToggleRow("sdiv_chat_chan", Tr("lbl.chat_chan", "\xE6\x98\xBE\xE7\xA4\xBA\xE9\xA2\x91\xE9\x81\x93\xE6\xA0\x87\xE7\xAD\xBE ([\xE5\x85\xA8\xE5\xB1\x80]/[\xE7\xB3\xBB\xE7\xBB\x9F])"), IsChatChanEnabled());
             rml += MakeToggleRow("sdiv_chat_diamond", Tr("lbl.chat_diamond", "\xE6\x98\xBE\xE7\xA4\xBA\xE5\xB0\x8F\xE9\x98\x9F\xE5\x90\x8C\xE8\x89\xB2\xE8\x8F\xB1\xE5\xBD\xA2"), IsChatDiamondEnabled());
-            rml += MakeToggleRow("sdiv_chat_friend_colors", Tr("lbl.chat_friend_colors", "\xE6\x9C\xAC\xE5\x9C\xB0\xE5\xA5\xBD\xE5\x8F\x8B\xE8\x81\x8A\xE5\xA4\xA9\xE6\x9F\x93\xE8\x89\xB2 (chat_colors.ini)"), IsChatFriendColorsEnabled());
             rml += MakeSliderRow("sdiv_chat_lines", Tr("lbl.chat_lines", "\xE6\x9C\x80\xE5\xA4\xA7\xE5\x8F\xAF\xE8\xA7\x81\xE8\xA1\x8C\xE6\x95\xB0"), static_cast<float>(GetChatMaxLines()), 4.0f, 12.0f, 1.0f, Tr("fmt.lines", "%.0f \xE8\xA1\x8C"));
             rml += MakeSliderRow("sdiv_chat_fade", Tr("lbl.chat_fade", "\xE6\xB6\x88\xE6\x81\xAF\xE6\xB7\xA1\xE5\x87\xBA\xE6\x97\xB6\xE9\x95\xBF (30=\xE5\xB8\xB8\xE9\xA9\xBB)"), GetChatFadeSec(), 5.0f, 30.0f, 1.0f, "%.0f s");
             rml += MakeSliderRow("sdiv_chat_width", Tr("lbl.chat_width", "\xE8\x81\x8A\xE5\xA4\xA9\xE6\xA1\x86\xE5\xAE\xBD\xE5\xBA\xA6"), GetChatWidthDp(), 320.0f, 640.0f, 10.0f, "%.0f dp");
@@ -1554,6 +1662,7 @@ void ConfigMenu::SyncMenuDom(int /*viewportWidth*/, int /*viewportHeight*/, floa
                 }
                 rml += "</div>";
             }
+            rml += MakeSliderRow("sdiv_rail_scale", Tr("lbl.rail_scale", "\xE4\xBF\xA1\xE6\x81\xAF\xE4\xB8\x8E\xE9\x80\x9A\xE7\x9F\xA5\xE6\xA0\x8F\xE7\xBC\xA9\xE6\x94\xBE"), g_engfuncs.pfnGetCvarFloat ? g_engfuncs.pfnGetCvarFloat("sdiv_rail_scale") : 1.0f, 0.65f, 1.50f, 0.05f, "%.2fx");
             rml += "</div>";
 
             // Card 8: 居中文本 (HUD_PRINTCENTER)

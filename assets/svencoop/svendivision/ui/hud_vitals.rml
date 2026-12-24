@@ -5,7 +5,7 @@
 </head>
 <body data-model="vitals">
     <div id="hud-anchor" data-style-left="anchor_left" data-style-top="anchor_top">
-        <div id="div2-cluster" data-style-transform="motion_transform" data-class-critical="low_health">
+        <div id="div2-cluster" data-style-transform="motion_transform" data-class-warn="warn_health" data-class-critical="low_health">
 
             <!-- Top Row 1: Thick Division 2 Armor Bar (10 White + Compressed Blue Barcode Bonus Segments) -->
             <div id="armor-row" class="armor-row"></div>
@@ -71,11 +71,11 @@
                     <div class="glass-tile tile-bar tile-bar-top">
                         <img class="frosted-bg" src="$backdrop_blur" />
                         <div class="tile-inner bar-inner">
-                            <div class="bar-half bar-left" data-class-green="slot0.accent == 'green'" data-class-blue="slot0.accent == 'blue'" data-class-orange="slot0.accent == 'orange'" data-class-alert="slot0.accent == 'alert'">
+                            <div id="slot-cell-0" class="bar-half bar-left" data-class-green="slot0.accent == 'green'" data-class-blue="slot0.accent == 'blue'" data-class-orange="slot0.accent == 'orange'" data-class-alert="slot0.accent == 'alert'">
                                 <span class="cell-tag">{{ slot0.tag }}</span>
                                 <span class="cell-val">{{ slot0.value }}</span>
                             </div>
-                            <div class="bar-half bar-right" data-class-green="slot1.accent == 'green'" data-class-blue="slot1.accent == 'blue'" data-class-orange="slot1.accent == 'orange'" data-class-alert="slot1.accent == 'alert'">
+                            <div id="slot-cell-1" class="bar-half bar-right" data-class-green="slot1.accent == 'green'" data-class-blue="slot1.accent == 'blue'" data-class-orange="slot1.accent == 'orange'" data-class-alert="slot1.accent == 'alert'">
                                 <span class="cell-tag">{{ slot1.tag }}</span>
                                 <span class="cell-val">{{ slot1.value }}</span>
                             </div>
@@ -86,11 +86,11 @@
                     <div class="glass-tile tile-bar">
                         <img class="frosted-bg" src="$backdrop_blur" />
                         <div class="tile-inner bar-inner">
-                            <div class="bar-half bar-left" data-class-green="slot2.accent == 'green'" data-class-blue="slot2.accent == 'blue'" data-class-orange="slot2.accent == 'orange'" data-class-alert="slot2.accent == 'alert'">
+                            <div id="slot-cell-2" class="bar-half bar-left" data-class-green="slot2.accent == 'green'" data-class-blue="slot2.accent == 'blue'" data-class-orange="slot2.accent == 'orange'" data-class-alert="slot2.accent == 'alert'">
                                 <span class="cell-tag">{{ slot2.tag }}</span>
                                 <span class="cell-val">{{ slot2.value }}</span>
                             </div>
-                            <div class="bar-half bar-right" data-class-green="slot3.accent == 'green'" data-class-blue="slot3.accent == 'blue'" data-class-orange="slot3.accent == 'orange'" data-class-alert="slot3.accent == 'alert'">
+                            <div id="slot-cell-3" class="bar-half bar-right" data-class-green="slot3.accent == 'green'" data-class-blue="slot3.accent == 'blue'" data-class-orange="slot3.accent == 'orange'" data-class-alert="slot3.accent == 'alert'">
                                 <span class="cell-tag">{{ slot3.tag }}</span>
                                 <span class="cell-val">{{ slot3.value }}</span>
                             </div>

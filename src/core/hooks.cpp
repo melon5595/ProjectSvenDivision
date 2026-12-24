@@ -51,7 +51,6 @@ void Hook_HUD_Init() {
     SetConsoleReady(true);
     RegisterCvarsAndCommands();
     InitI18n();
-    SystemUiRouter::Instance().LoadFriendChatColors();
     Log("HUD_Init ok. Registering UserMsg/HudText hooks, VanillaHudSuppressor, and UiHost...\n");
     InstallUserMsgHooks();
     InstallTextMsgHooks();
@@ -513,6 +512,13 @@ void Hook_CL_CreateMove(float frametime, usercmd_t* cmd, int active) {
     }
     if (g_exportfuncs.CL_CreateMove) {
         g_exportfuncs.CL_CreateMove(frametime, cmd, active);
+    }
+    // GoldSrc server SV_ShouldUpdatePing only transmits svc_pings (all players' ping & packet loss)
+    // when IN_SCORE (1 << 15) is set in usercmd_t::buttons. Because we hook +showscores directly,
+    // assert IN_SCORE while our scoreboard is visible so the server streams live pings for everyone!
+    if (cmd && ScoreboardTracker::Instance().IsVisible()) {
+        constexpr int kInScore = (1 << 15);
+        cmd->buttons |= kInScore;
     }
     if (menuOpen && cmd) {
         constexpr int kInAttack = (1 << 0);

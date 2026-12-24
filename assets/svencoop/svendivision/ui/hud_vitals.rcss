@@ -21,7 +21,7 @@ body {
 #div2-cluster {
     display: block;
     width: 352dp;
-    transform-origin: center center;
+    transform-origin: left top;
 }
 
 /* --- Top Row 1: Thick Division 2 Armor Bar + Barcode Compression on Over-Armor --- */
@@ -160,6 +160,10 @@ body {
     border-bottom: 1.5dp rgba(0, 0, 0, 128);
 }
 
+#div2-cluster.warn .glass-tile {
+    border-top-color: rgba(255, 146, 36, 155);
+}
+
 #div2-cluster.critical .glass-tile {
     border-top-color: rgba(255, 72, 62, 165);
 }
@@ -202,6 +206,10 @@ body {
     border-bottom: 1.2dp rgba(242, 246, 252, 115);
 }
 
+#div2-cluster.warn .shd-brk {
+    border-color: rgba(255, 150, 40, 210);
+}
+
 #div2-cluster.critical .shd-brk {
     border-color: rgba(255, 68, 56, 225);
 }
@@ -242,6 +250,10 @@ body {
     opacity: 0.0;
     z-index: 4;
     pointer-events: none;
+}
+
+.vitals-alert-edge.warn {
+    background-color: #FF8E24;
 }
 
 .vitals-alert-edge.shatter {
@@ -485,26 +497,29 @@ body {
 
 .bar-inner {
     display: flex;
-    align-items: center;
-    padding: 0dp 9dp;
+    align-items: stretch;
+    padding: 0dp;
 }
 
 .bar-half {
     display: flex;
     align-items: baseline;
     justify-content: space-between;
+    box-sizing: border-box;
     flex: 1;
     height: 100%;
     padding-top: 6dp;
 }
 
 .bar-left {
+    padding-left: 9dp;
     padding-right: 7dp;
     border-right: 1dp rgba(255, 255, 255, 24);
 }
 
 .bar-right {
     padding-left: 7dp;
+    padding-right: 9dp;
 }
 
 .cell-tag {
