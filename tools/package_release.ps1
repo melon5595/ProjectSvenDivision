@@ -1,5 +1,5 @@
-param(
-    [string]$Version = "0.9.22",
+﻿param(
+    [string]$Version = "0.9.23",
     [ValidateSet("Release", "Debug")]
     [string]$Config = "Release"
 )
@@ -51,13 +51,47 @@ $InstallNote = @"
 [常用快捷键与命令]
 - 进图后按 Home 键（或控制台输入 sdiv_menu）：
   打开《全境封锁 2》可视化 HUD 自定义抽屉，支持：
-  * 全部模块一键开关（主 HUD / 准心弹夹弧 / 受击弧 / ISAC / 小队栏 / PvP 叛变特工 / 通知流 / 中文居中提示 / 交互菜单等）
-  * 毛玻璃透明度、缩放、飘字大小实时调节
+  * 全部模块一键开关（主 HUD / 准心弹夹弧 / 屏幕暗角 / 3D 复活光环与掉落光柱 / 倒地与观战战术条 / 雷达小地图 / 小队栏 / 计分板 / 聊天框 / 菜单 / 投票等）
+  * 毛玻璃透明度、缩放、光柱参数实时调节
   * 「开启自由拖拽布局」直接用鼠标拖动所有 HUD 位置并自动存档
-  * 「调试预览」一键测试全部模块
+  * 「配置预览」保存/读取 4 组可命名自定义配置方案（presets.ini）及一键离线预览全部原生模块
 - 卸载：从 plugins.lst 删除 SvenDivision.dll 即可无痕还原原版 HUD。
 "@
 [System.IO.File]::WriteAllText((Join-Path $StageDir "INSTALL_CN.txt"), $InstallNote, (New-Object System.Text.UTF8Encoding($false)))
+
+$InstallNoteEn = @"
+====================================================================
+  ProjectSvenDivision v$Version  (Sven Co-op MetaHookSv Client UI)
+  The Division 2 Stylized Frosted Holographic HUD
+====================================================================
+
+[Installation]
+1. Make sure MetaHookSv is installed for Sven Co-op (Renderer.dll is strongly
+   recommended for real-time frosted glass blur and teammate outlines).
+2. Extract the 'svencoop' folder inside this zip directly into your Sven Co-op
+   game root directory (merge/overwrite):
+   - svencoop/metahook/plugins/SvenDivision.dll
+   - svencoop/svendivision/  (RML/RCSS UI, EN/ZH language packs, Rajdhani fonts, icons)
+3. Open with Notepad:
+   <Sven Co-op>/svencoop/metahook/configs/plugins.lst
+   Add a new line (recommended: AFTER Renderer.dll, BEFORE CaptionMod.dll):
+   SvenDivision.dll
+
+[Quick Controls & Commands]
+- Press Home in-game (or enter 'sdiv_menu' in console) to open the Division 2
+  visual HUD customizer:
+  * Switch language live (Auto / English / Chinese)
+  * Toggle & scale every module (Main HUD, Crosshair & Ammo Arc, Screen Vignette,
+    3D Downed Revive Ring & Loot Pillars, Agent Down / Spectator Bar, Minimap,
+    Squad Roster, Tab Scoreboard, Dual-State Chat, Weapon Selector, Grenade Warning)
+  * Click 'Free-Drag Layout' to drag any HUD box with magnetic snap guidelines
+    and mouse-wheel scaling (auto-saved)
+  * Open 'Profiles' to save/load 4 renameable custom profiles (presets.ini)
+    and preview every native module offline
+- Uninstall: simply remove 'SvenDivision.dll' from plugins.lst to restore the
+  vanilla HUD with zero leftover modifications.
+"@
+[System.IO.File]::WriteAllText((Join-Path $StageDir "INSTALL_EN.txt"), $InstallNoteEn, (New-Object System.Text.UTF8Encoding($false)))
 
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 [System.IO.Compression.ZipFile]::CreateFromDirectory($StageDir, $ZipPath)

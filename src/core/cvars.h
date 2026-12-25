@@ -1,6 +1,7 @@
 #pragma once
 
 #include <metahook.h>
+#include <string>
 
 namespace sdiv {
 
@@ -151,6 +152,16 @@ struct Cvars {
     cvar_t* grenadeRange = nullptr;
     cvar_t* spdColor = nullptr;
     cvar_t* autoJump = nullptr;
+    cvar_t* specHud = nullptr;
+    cvar_t* vignette = nullptr;
+    cvar_t* vignetteAlpha = nullptr;
+    cvar_t* reviveRing = nullptr;
+    cvar_t* lootBeams = nullptr;
+    cvar_t* lootAmmo = nullptr;
+    cvar_t* lootBadge = nullptr;
+    cvar_t* lootWidth = nullptr;
+    cvar_t* lootRange = nullptr;
+    cvar_t* lootAlpha = nullptr;
     cvar_t* dumpHudText = nullptr;
     cvar_t* debug = nullptr;
 };
@@ -166,6 +177,11 @@ void SetCvarFloat(const char* name, float val);
 void SetCvarString(const char* name, const char* val);
 void ResetAllCvarsToDefault();
 void ResetLayoutCvarsToDefault();
+bool SaveUserPreset(int slot);         // slot: 1..4 -> svencoop/svendivision/presets.ini
+bool LoadUserPreset(int slot);
+bool HasUserPreset(int slot);
+std::string GetUserPresetName(int slot);
+bool SetUserPresetName(int slot, const std::string& name);
 void DispatchNativePreviewSamples();
 void DispatchBridgePreviewSamples();
 void DispatchAllPreviewSamples();
@@ -181,6 +197,7 @@ void TriggerSamplePickup();
 void TriggerSampleHevHazard();
 void TriggerSampleArmorBreak();
 void TriggerSampleGrenade();
+void TriggerSampleWorldVfx();
 void TriggerSampleWidget();
 
 bool IsPluginEnabled();
@@ -334,6 +351,16 @@ bool IsGrenadeWarnEnabled();
 float GetGrenadeWarnRangeMeters(); // 4..25 m (default 10)
 bool IsSpdColorEnabled();
 bool IsAutoJumpEnabled();          // default OFF (0)
+bool IsSpecHudEnabled();
+bool IsVignetteEnabled();
+float GetVignetteAlpha();          // 0.15..1.00 (default 0.55)
+bool IsReviveRingEnabled();
+bool IsLootBeamsEnabled();
+bool IsLootAmmoEnabled();
+bool IsLootBadgeEnabled();
+float GetLootBeamWidth();          // 0.65..1.60 (default 1.15)
+float GetLootBeamRangeMeters();    // 8..45 m (default 22)
+float GetLootBeamAlpha();          // 0.25..1.00 (default 0.85)
 
 void Log(const char* fmt, ...);
 void DebugLog(const char* fmt, ...);

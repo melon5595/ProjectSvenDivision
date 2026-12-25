@@ -52,6 +52,9 @@ pfnUserMsgHook g_origInitHud = nullptr;
 pfnUserMsgHook g_origSayText = nullptr;
 pfnUserMsgHook g_baseSayText = nullptr;
 bool g_inSayText = false;
+pfnUserMsgHook g_origDeathMsg = nullptr;
+pfnUserMsgHook g_baseDeathMsg = nullptr;
+bool g_inDeathMsg = false;
 pfnUserMsgHook g_origCustSpr = nullptr;
 pfnUserMsgHook g_origNumDisplay = nullptr;
 pfnUserMsgHook g_origUpdateNum = nullptr;
@@ -986,6 +989,28 @@ int MsgFunc_ReqState(const char* pszName, int iSize, void* pbuf) {
     return g_origReqState ? g_origReqState(pszName, iSize, pbuf) : 1;
 }
 
+int MsgFunc_DeathMsg(const char* pszName, int iSize, void* pbuf) {
+    if (g_inDeathMsg) {
+        return g_baseDeathMsg ? g_baseDeathMsg(pszName, iSize, pbuf) : 1;
+    }
+    struct Guard {
+        Guard() { g_inDeathMsg = true; }
+        ~Guard() { g_inDeathMsg = false; }
+    } guard;
+
+    if (pbuf && iSize >= 2) {
+        MsgReader r(pbuf, iSize);
+        int killer = r.ReadByte();
+        int victim = r.ReadByte();
+        std::string weapon = r.ReadString();
+        if (r.Ok()) {
+            // Pure pass-through spy: records local player's death cause for AGENT DOWN panel only
+            SystemUiRouter::Instance().RecordLocalDeathMsg(killer, victim, weapon, g_hudState.elapsedTime);
+        }
+    }
+    return g_origDeathMsg ? g_origDeathMsg(pszName, iSize, pbuf) : 1;
+}
+
 } // namespace
 
 HudState& GetHudState() {
@@ -1016,6 +1041,13 @@ void InstallUserMsgHooks() {
     g_origSetFov = g_pMetaHookAPI->HookUserMsg("SetFOV", MsgFunc_SetFOV);
     g_origInitHud = g_pMetaHookAPI->HookUserMsg("InitHUD", MsgFunc_InitHUD);
     g_origSayText = g_baseSayText = g_pMetaHookAPI->HookUserMsg("SayText", MsgFunc_SayText);
+    g_origDeathMsg = g_baseDeathMsg = g_pMetaHookAPI->HookUserMsg("DeathMsg", MsgFunc_DeathMsg);
+    // Sven Co-op 5.x client.dll removes HL1's DeathMsg hook, so HookUserMsg returns nullptr.
+    // Register directly with the engine so server DeathMsg packets are actually delivered to us!
+    if (!g_origDeathMsg && g_engfuncs.pfnHookUserMsg) {
+        g_engfuncs.pfnHookUserMsg("DeathMsg", MsgFunc_DeathMsg);
+        Log("Registered native engine UserMsg 'DeathMsg' directly (client.dll had no DeathMsg handler).\n");
+    }
     g_origCustSpr = g_pMetaHookAPI->HookUserMsg("CustSpr", MsgFunc_CustSpr);
     g_origNumDisplay = g_pMetaHookAPI->HookUserMsg("NumDisplay", MsgFunc_NumDisplay);
     g_origUpdateNum = g_pMetaHookAPI->HookUserMsg("UpdateNum", MsgFunc_UpdateNum);
@@ -1038,6 +1070,13 @@ void PromoteUserMsgHooksIfNeeded() {
         g_origSayText = cur;
         Log("Promoted UserMsg hook 'SayText' above later plugin (%p -> base %p) for plugins.lst order independence.\n",
             reinterpret_cast<void*>(cur), reinterpret_cast<void*>(g_baseSayText));
+    }
+    pfnUserMsgHook curDeath = g_pMetaHookAPI->HookUserMsg("DeathMsg", MsgFunc_DeathMsg);
+    if (curDeath && curDeath != MsgFunc_DeathMsg) {
+        if (!g_baseDeathMsg) g_baseDeathMsg = g_origDeathMsg;
+        g_origDeathMsg = curDeath;
+        Log("Promoted UserMsg hook 'DeathMsg' above later plugin (%p -> base %p).\n",
+            reinterpret_cast<void*>(curDeath), reinterpret_cast<void*>(g_baseDeathMsg));
     }
 }
 

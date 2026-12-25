@@ -11,6 +11,7 @@
 #include <event_api.h>
 #include <pm_defs.h>
 #include <pmtrace.h>
+#include <r_studioint.h>
 #include <studio.h>
 #include <triangleapi.h>
 
@@ -297,6 +298,249 @@ std::string CleanMonsterModelName(const char* modelName) {
     return out;
 }
 
+float TraceGroundFloorZ(const float pos[3], float maxDrop = 72.0f) {
+    if (!g_engfuncs.pEventAPI || !g_engfuncs.pEventAPI->EV_PlayerTrace) {
+        return pos[2];
+    }
+    if (g_engfuncs.pEventAPI->EV_SetTraceHull) {
+        g_engfuncs.pEventAPI->EV_SetTraceHull(2); // point hull
+    }
+    float s[3] = {pos[0], pos[1], pos[2] + 10.0f};
+    float e[3] = {pos[0], pos[1], pos[2] - maxDrop};
+    pmtrace_t tr{};
+    g_engfuncs.pEventAPI->EV_PlayerTrace(s, e, PM_STUDIO_IGNORE | PM_GLASS_IGNORE, -1, &tr);
+    if (tr.fraction < 0.99f && !tr.allsolid) {
+        return tr.endpos[2];
+    }
+    return pos[2];
+}
+
+bool ContainsIgnoreCaseAscii(const std::string& haystack, const char* needle) {
+    if (!needle || !needle[0]) return false;
+    const size_t nLen = std::strlen(needle);
+    if (haystack.size() < nLen) return false;
+    for (size_t i = 0; i + nLen <= haystack.size(); ++i) {
+        bool ok = true;
+        for (size_t j = 0; j < nLen; ++j) {
+            if (std::tolower(static_cast<unsigned char>(haystack[i + j])) !=
+                std::tolower(static_cast<unsigned char>(needle[j]))) {
+                ok = false;
+                break;
+            }
+        }
+        if (ok) return true;
+    }
+    return false;
+}
+
+bool ClassifyLootPickup(const cl_entity_t* ent, const char* modelName, LootKind& outKind) {
+    if (!ent || !modelName || !modelName[0]) return false;
+    if (ent->player || ent->index <= 32) return false;
+    if (modelName[0] == '*') return false;
+    if (!EndsWithIgnoreCase(modelName, ".mdl")) return false;
+
+    const auto& st = ent->curstate;
+    // All Sven Co-op pickups (CBasePlayerWeapon / CBasePlayerAmmo / CItem) use SOLID_TRIGGER (1),
+    // unattached (aiment == 0, owner == 0), and visible (!EF_NODRAW).
+    if ((st.effects & 0x80) != 0) return false; // EF_NODRAW
+    if (st.aiment != 0 || st.owner != 0) return false;
+    if (st.solid != kSolidTrigger) return false;
+    if (st.rendermode != 0 && st.renderamt <= 12) return false;
+
+    char lower[192];
+    size_t len = 0;
+    for (; modelName[len] && len + 1 < sizeof(lower); ++len) {
+        char c = modelName[len];
+        if (c == '\\') c = '/';
+        lower[len] = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    }
+    lower[len] = '\0';
+
+    const char* base = std::strrchr(lower, '/');
+    base = base ? (base + 1) : lower;
+
+    // Exclude live planted satchel (SOLID_TRIGGER + sequence == 1), player models, gibs, props
+    if (std::strcmp(base, "w_satchel.mdl") == 0 && st.sequence == 1) return false;
+    if (std::strstr(lower, "models/player/") != nullptr) return false;
+    if ((base[0] == 'p' || base[0] == 'v') && base[1] == '_') return false;
+
+    static constexpr const char* kExcludeTokens[] = {
+        "gib", "debris", "rubble", "crate", "barrel", "door", "button",
+        "chair", "table", "lamp", "light", "tree", "bush", "rock", "sign",
+        "flag", "keycard", "key_", "crystal", "egg", "hornet"
+    };
+    if (ContainsAny(base, kExcludeTokens, sizeof(kExcludeTokens) / sizeof(kExcludeTokens[0]))) {
+        return false;
+    }
+
+    // 1. Health / Medkit (Gear-Set Emerald Green)
+    static constexpr const char* kMedkitTokens[] = {
+        "medkit", "health", "firstaid", "medpack", "bandage", "syringe", "stim"
+    };
+    if (ContainsAny(base, kMedkitTokens, sizeof(kMedkitTokens) / sizeof(kMedkitTokens[0]))) {
+        outKind = LootKind::Medkit;
+        return true;
+    }
+
+    // 2. Armor / Battery / HEV Suit (Tactical Cyan-Blue)
+    static constexpr const char* kArmorTokens[] = {
+        "battery", "armor", "kevlar", "vest", "hev", "w_suit", "longjump"
+    };
+    if (ContainsAny(base, kArmorTokens, sizeof(kArmorTokens) / sizeof(kArmorTokens[0]))) {
+        outKind = LootKind::Armor;
+        return true;
+    }
+
+    // 3. Ammo Boxes / Clips / Shells (Superior Purple, compact height)
+    static constexpr const char* kAmmoTokens[] = {
+        "ammo", "clip", "box", "shotbox", "argrenade", "isotope",
+        "spore_ammo", "shells", "buckshot", "magazine", "mag_", "cartridge",
+        "bullets", "rounds", "cell", "uranium"
+    };
+    if (ContainsAny(base, kAmmoTokens, sizeof(kAmmoTokens) / sizeof(kAmmoTokens[0]))) {
+        outKind = LootKind::Ammo;
+        return true;
+    }
+
+    // 4. Weapons (w_*.mdl):
+    //    - Gold (HIGH-END / Weapon): Official vanilla Sven Co-op / HL1 / OpFor weapons
+    //    - Coral-Red (EXOTIC / HeavyWeapon): Non-vanilla custom weapons (CSO / CS1.6 / INS2 / NPW / map custom weapons)
+    if (base[0] == 'w' && base[1] == '_') {
+        static constexpr const char* kVanillaScModels[] = {
+            "w_crowbar.mdl", "w_pipe_wrench.mdl", "w_9mmhandgun.mdl", "w_357.mdl",
+            "w_desert_eagle.mdl", "w_eagle.mdl", "w_9mmar.mdl", "w_mp5.mdl",
+            "w_m16.mdl", "w_shotgun.mdl", "w_crossbow.mdl", "w_rpg.mdl",
+            "w_gauss.mdl", "w_egon.mdl", "w_hgun.mdl", "w_grenade.mdl",
+            "w_fgrenade.mdl", "w_satchel.mdl", "w_tripmine.mdl", "w_sqknest.mdl",
+            "w_squeak.mdl", "w_uzi.mdl", "w_2uzis.mdl", "w_uzi_gold.mdl",
+            "w_2uzis_gold.mdl", "w_saw.mdl", "w_m249.mdl", "w_m40a1.mdl",
+            "w_sniper.mdl", "w_minigun.mdl", "w_shock.mdl", "w_shock_rifle.mdl",
+            "w_spore_launcher.mdl", "w_displacer.mdl", "w_bgrap.mdl",
+            "w_flamethrower.mdl", "w_svencoop_pickup.mdl",
+            // Vanilla HL/SC item pickups that also start with w_
+            "w_flashlight.mdl", "w_flare.mdl", "w_antidote.mdl", "w_adrenaline.mdl",
+            "w_oxygen.mdl", "w_rad.mdl", "w_security.mdl", "w_hazmat.mdl", "w_silencer.mdl"
+        };
+        auto isVanillaDir = [&]() -> bool {
+            // Directly under "models/w_*.mdl" (no extra subdirectory)
+            const char* afterModels = (std::strncmp(lower, "models/", 7) == 0) ? (lower + 7) : lower;
+            const char* subSlash = std::strchr(afterModels, '/');
+            if (!subSlash) return true;
+            // Official Sven Co-op / HL / OpFor / Blue Shift / HD-pack model directories
+            const size_t dirLen = static_cast<size_t>(subSlash - afterModels);
+            static constexpr const char* kVanillaDirs[] = {"hl", "hlclassic", "opfor", "bshift", "valve_hd"};
+            for (const char* d : kVanillaDirs) {
+                if (std::strlen(d) == dirLen && std::strncmp(afterModels, d, dirLen) == 0) {
+                    return std::strchr(subSlash + 1, '/') == nullptr;
+                }
+            }
+            return false;
+        };
+        bool isVanillaWeapon = false;
+        if (isVanillaDir()) {
+            for (const char* wm : kVanillaScModels) {
+                if (std::strcmp(base, wm) == 0) {
+                    isVanillaWeapon = true;
+                    break;
+                }
+            }
+        }
+        outKind = isVanillaWeapon ? LootKind::Weapon : LootKind::HeavyWeapon;
+        return true;
+    }
+
+    return false;
+}
+
+std::string CleanLootDisplayName(const char* modelName, LootKind kind) {
+    if (!modelName || !modelName[0]) {
+        if (kind == LootKind::Medkit) return "MEDKIT";
+        if (kind == LootKind::Armor) return "HEV BATTERY";
+        if (kind == LootKind::Ammo) return "AMMO";
+        return "WEAPON";
+    }
+    std::string low;
+    for (const char* p = modelName; *p; ++p) {
+        char c = (*p == '\\') ? '/' : *p;
+        low.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
+    }
+    size_t slash = low.find_last_of('/');
+    std::string base = (slash != std::string::npos) ? low.substr(slash + 1) : low;
+    size_t dot = base.find_last_of('.');
+    if (dot != std::string::npos) base.resize(dot);
+
+    static constexpr struct { const char* key; const char* pretty; } kLootNames[] = {
+        {"w_shotgun", "SPAS-12 SHOTGUN"}, {"w_9mmar", "MP5 / 9MMAR"}, {"w_9mmhandgun", "GLOCK 17"},
+        {"w_357", ".357 PYTHON"}, {"w_eagle", "DESERT EAGLE"}, {"w_desert_eagle", "DESERT EAGLE"},
+        {"w_rpg", "RPG LAUNCHER"}, {"w_gauss", "TAU CANNON"}, {"w_egon", "GLUON GUN"},
+        {"w_m16", "M16A2 RIFLE"}, {"w_m40a1", "M40A1 SNIPER"}, {"w_saw", "M249 SAW"},
+        {"w_m249", "M249 SAW"}, {"w_minigun", "M134 MINIGUN"}, {"w_crossbow", "CROSSBOW"},
+        {"w_crowbar", "CROWBAR"}, {"w_pipe_wrench", "PIPE WRENCH"}, {"w_uzis", "DUAL UZI"},
+        {"w_uzi", "UZI SMG"}, {"w_displacer", "DISPLACER CANNON"}, {"w_shock", "SHOCK ROACH"},
+        {"w_spore_launcher", "SPORE LAUNCHER"}, {"w_grenade", "FRAG GRENADE"}, {"w_satchel", "SATCHEL CHARGE"},
+        {"w_tripmine", "LASER TRIPMINE"}, {"w_snark", "SNARK NEST"}, {"w_medkit", "MEDKIT"},
+        {"w_battery", "HEV BATTERY"}, {"w_suit", "HEV SUIT"}, {"w_longjump", "LONG JUMP MODULE"},
+        {"w_shotbox", "12G BUCKSHOT"}, {"w_9mmarclip", "9MM AMMO"}, {"w_9mmclip", "9MM CLIP"},
+        {"w_357ammobox", ".357 AMMO"}, {"w_argrenade", "M203 GRENADES"}, {"w_rpgammo", "RPG ROCKET"},
+        {"w_gaussammo", "URANIUM CELLS"}, {"w_chainammo", "AMMO CRATE"}, {"w_crossbow_clip", "CROSSBOW BOLTS"},
+        {"w_m40a1clip", "7.62MM CLIP"}, {"w_saw_clip", "5.56MM BOX"}
+    };
+    for (const auto& kv : kLootNames) {
+        if (base == kv.key) return kv.pretty;
+    }
+    if (base.rfind("w_", 0) == 0) base = base.substr(2);
+    std::string out;
+    for (char c : base) {
+        if (c == '_' || c == '-') {
+            if (!out.empty() && out.back() != ' ') out.push_back(' ');
+        } else {
+            out.push_back(static_cast<char>(std::toupper(static_cast<unsigned char>(c))));
+        }
+        if (out.size() >= 20) break;
+    }
+    return out.empty() ? "SUPPLY" : out;
+}
+
+std::string GuessWeaponSpriteName(const char* modelName, LootKind kind) {
+    if (kind != LootKind::Weapon && kind != LootKind::HeavyWeapon && kind != LootKind::Medkit) {
+        return {};
+    }
+    if (!modelName || !modelName[0]) return {};
+    std::string low;
+    for (const char* p = modelName; *p; ++p) {
+        char c = (*p == '\\') ? '/' : *p;
+        low.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
+    }
+    size_t slash = low.find_last_of('/');
+    std::string base = (slash != std::string::npos) ? low.substr(slash + 1) : low;
+    size_t dot = base.find_last_of('.');
+    if (dot != std::string::npos) base.resize(dot);
+
+    static constexpr struct { const char* mdl; const char* spr; } kAliases[] = {
+        {"w_9mmar", "weapon_9mmAR"}, {"w_9mmhandgun", "weapon_9mmhandgun"},
+        {"w_shotgun", "weapon_shotgun"}, {"w_357", "weapon_357"},
+        {"w_eagle", "weapon_eagle"}, {"w_desert_eagle", "weapon_eagle"},
+        {"w_rpg", "weapon_rpg"}, {"w_gauss", "weapon_gauss"},
+        {"w_egon", "weapon_egon"}, {"w_m16", "weapon_m16"},
+        {"w_m40a1", "weapon_sniperrifle"}, {"w_saw", "weapon_m249"},
+        {"w_m249", "weapon_m249"}, {"w_minigun", "weapon_minigun"},
+        {"w_crossbow", "weapon_crossbow"}, {"w_crowbar", "weapon_crowbar"},
+        {"w_pipe_wrench", "weapon_pipewrench"}, {"w_uzis", "weapon_uzi"},
+        {"w_uzi", "weapon_uzi"}, {"w_displacer", "weapon_displacer"},
+        {"w_shock", "weapon_shockrifle"}, {"w_spore_launcher", "weapon_sporelauncher"},
+        {"w_grenade", "weapon_handgrenade"}, {"w_satchel", "weapon_satchel"},
+        {"w_tripmine", "weapon_tripmine"}, {"w_snark", "weapon_snark"},
+        {"w_medkit", "weapon_medkit"}
+    };
+    for (const auto& kv : kAliases) {
+        if (base == kv.mdl) return kv.spr;
+    }
+    if (base.rfind("w_", 0) == 0 && base.size() > 2) {
+        return "weapon_" + base.substr(2);
+    }
+    return {};
+}
+
 } // namespace
 
 WorldTracker& WorldTracker::Instance() {
@@ -326,6 +570,10 @@ void WorldTracker::Reset() {
     radarBlips_.clear();
     localHostiles_.clear();
     localAllies_.clear();
+    lootItems_.clear();
+    downedRings_.clear();
+    for (auto& d : downedSlots_) d = DownedAgentRing{};
+    previewDownedRing_ = DownedAgentRing{};
     radarState_ = RadarServerState{};
     trackedBreakableEnt_ = 0;
     trackedBreakableSeenAt_ = -100.0;
@@ -339,6 +587,7 @@ void WorldTracker::OnPlayerDisconnect(int clientIndex) {
     squadLevels_[clientIndex] = 0;
     tm3dStackOffY_[clientIndex] = 0.0f;
     tm3dWasShown_[clientIndex] = false;
+    downedSlots_[clientIndex] = DownedAgentRing{};
 }
 
 SquadColorRgb WorldTracker::GetSquadColor(int playerIndex, int colorMode) {
@@ -692,13 +941,75 @@ void WorldTracker::AddSampleGrenade(double now) {
     grenades_.push_back(rear);
 }
 
+void WorldTracker::AddSampleWorldVfx(double now) {
+    const auto& hud = GetHudState();
+    // Horizontal forward & right vectors so sample ring & pillars sit naturally on the floor ahead
+    float fwdX = hud.viewForward[0];
+    float fwdY = hud.viewForward[1];
+    float fwdLen = std::hypot(fwdX, fwdY);
+    if (fwdLen > 0.001f) { fwdX /= fwdLen; fwdY /= fwdLen; }
+    else { fwdX = 1.0f; fwdY = 0.0f; }
+    float rightX = fwdY;
+    float rightY = -fwdX;
+
+    // 1. Sample Downed Agent Revive Ring 2.8m ahead (animates 0 -> 100% green fill + emerald burst!)
+    previewDownedRing_ = DownedAgentRing{};
+    previewDownedRing_.playerIndex = -201;
+    previewDownedRing_.active = true;
+    previewDownedRing_.isPreview = true;
+    previewDownedRing_.worldPos[0] = hud.viewOrg[0] + fwdX * 112.0f;
+    previewDownedRing_.worldPos[1] = hud.viewOrg[1] + fwdY * 112.0f;
+    previewDownedRing_.worldPos[2] = hud.viewOrg[2] - 28.0f;
+    previewDownedRing_.floorZ = TraceGroundFloorZ(previewDownedRing_.worldPos, 110.0f);
+    previewDownedRing_.hasFloorZ = true;
+    previewDownedRing_.downSince = now;
+    previewDownedRing_.lastSeenAt = now;
+    previewDownedRing_.expireAt = now + 7.0;
+    previewDownedRing_.beingRevived = true;
+    previewDownedRing_.reviveProgress = 0.0f;
+
+    // 2. Sample 5 color-coded Division 2 Loot Pillars fanned in an arc 4.2m ahead
+    lootItems_.erase(
+        std::remove_if(lootItems_.begin(), lootItems_.end(),
+                       [](const TrackedLootItem& item) { return item.isPreview; }),
+        lootItems_.end());
+
+    static constexpr LootKind kKinds[5] = {
+        LootKind::Ammo, LootKind::Armor, LootKind::Weapon, LootKind::HeavyWeapon, LootKind::Medkit
+    };
+    static constexpr const char* kPreviewNames[5] = {
+        "9MM AMMO BOX", "HEV BATTERY", "SPAS-12 SHOTGUN", "EXOTIC CUSTOM WPN", "MEDKIT"
+    };
+    static constexpr const char* kPreviewSprites[5] = {
+        "", "", "weapon_shotgun", "weapon_m16", "weapon_medkit"
+    };
+    for (int i = 0; i < 5; ++i) {
+        const float sideOff = static_cast<float>(i - 2) * 44.0f;
+        const float fwdOff = 178.0f - std::fabs(static_cast<float>(i - 2)) * 10.0f;
+        TrackedLootItem item{};
+        item.entIndex = -301 - i;
+        item.kind = kKinds[i];
+        item.displayName = kPreviewNames[i];
+        item.weaponSpriteName = kPreviewSprites[i];
+        item.isPreview = true;
+        item.worldPos[0] = hud.viewOrg[0] + fwdX * fwdOff + rightX * sideOff;
+        item.worldPos[1] = hud.viewOrg[1] + fwdY * fwdOff + rightY * sideOff;
+        item.worldPos[2] = hud.viewOrg[2] - 28.0f;
+        item.floorZ = TraceGroundFloorZ(item.worldPos, 110.0f);
+        item.hasFloorZ = true;
+        item.lastSeenAt = now;
+        item.expireAt = now + 7.0;
+        lootItems_.push_back(item);
+    }
+}
+
 void WorldTracker::OnCreateBlood(const float pos[3], int size, double now) {
     if (!IsHitmarkerEnabled() || ServerBridge::Instance().IsConnected()) {
         return;
     }
     auto& hud = GetHudState();
-    // Require local player attack within the last 0.55s so teammates' gunfire doesn't false-trigger
-    if ((now - hud.lastFireTime) > 0.55 && hud.fireKick <= 0.03f) {
+    // Require genuine local player combat fire within the last 0.50s (RMB ADS never updates lastFireTime!)
+    if ((now - hud.lastFireTime) > 0.50 && hud.fireKick <= 0.03f) {
         return;
     }
     // Check that the blood burst happened right along the local player's crosshair ray
@@ -841,6 +1152,8 @@ bool WorldTracker::OnAddEntity(int /*type*/, cl_entity_t* ent, const char* model
         if (!local || local->index != ent->index) {
             auto& pose = livePoses_[ent->index];
             pose.valid = true;
+            pose.hasCorpseModel = ((ent->curstate.effects & 0x80) == 0); // !EF_NODRAW
+            pose.weaponModelIndex = ent->curstate.weaponmodel;
             pose.origin[0] = ent->origin[0];
             pose.origin[1] = ent->origin[1];
             pose.origin[2] = ent->origin[2];
@@ -1084,8 +1397,68 @@ bool WorldTracker::OnAddEntity(int /*type*/, cl_entity_t* ent, const char* model
         }
     }
 
+    // 2c. Pure-client Division 2 3D Loot Pillar tracking (Weapons / Medkits / Armor / Ammo)
+    if (IsLootBeamsEnabled() && !ent->player && ent->index > 32) {
+        LootKind lKind = LootKind::Weapon;
+        if (ClassifyLootPickup(ent, modelName, lKind)) {
+            if (lKind != LootKind::Ammo || IsLootAmmoEnabled()) {
+                TrackedLootItem* slot = nullptr;
+                for (auto& item : lootItems_) {
+                    if (!item.isPreview && item.entIndex == ent->index) {
+                        slot = &item;
+                        break;
+                    }
+                }
+                if (!slot) {
+                    if (lootItems_.size() >= 64) {
+                        // Evict oldest non-preview entry
+                        for (auto it = lootItems_.begin(); it != lootItems_.end(); ++it) {
+                            if (!it->isPreview) {
+                                lootItems_.erase(it);
+                                break;
+                            }
+                        }
+                    }
+                    TrackedLootItem item{};
+                    item.entIndex = ent->index;
+                    item.kind = lKind;
+                    item.displayName = CleanLootDisplayName(modelName, lKind);
+                    item.weaponSpriteName = GuessWeaponSpriteName(modelName, lKind);
+                    item.modelPath = modelName ? modelName : "";
+                    item.worldPos[0] = ent->origin[0];
+                    item.worldPos[1] = ent->origin[1];
+                    item.worldPos[2] = ent->origin[2];
+                    item.floorZ = TraceGroundFloorZ(item.worldPos, 48.0f);
+                    item.hasFloorZ = true;
+                    item.lastSeenAt = now;
+                    lootItems_.push_back(item);
+                } else {
+                    const float dx = ent->origin[0] - slot->worldPos[0];
+                    const float dy = ent->origin[1] - slot->worldPos[1];
+                    const float dz = ent->origin[2] - slot->worldPos[2];
+                    const bool moved = (dx * dx + dy * dy + dz * dz) > 9.0f;
+                    slot->kind = lKind;
+                    if (slot->displayName.empty() || (modelName && slot->modelPath != modelName)) {
+                        slot->displayName = CleanLootDisplayName(modelName, lKind);
+                        slot->weaponSpriteName = GuessWeaponSpriteName(modelName, lKind);
+                        slot->modelPath = modelName ? modelName : "";
+                    }
+                    slot->worldPos[0] = ent->origin[0];
+                    slot->worldPos[1] = ent->origin[1];
+                    slot->worldPos[2] = ent->origin[2];
+                    if (!slot->hasFloorZ || moved) {
+                        slot->floorZ = TraceGroundFloorZ(slot->worldPos, 48.0f);
+                        slot->hasFloorZ = true;
+                    }
+                    slot->lastSeenAt = now;
+                }
+            }
+        }
+    }
+
     // 3. Pure client-side local hostile monster tracking for Minimap + 0ms Native Kill Hitmarker + Target Kill Refresh
-    if ((IsMinimapEnabled() || IsHitmarkerEnabled() || IsWorldMobHpEnabled() || GetTargetInfoMode() == 1) &&
+    if ((IsMinimapEnabled() || IsHitmarkerEnabled() || IsWorldMobHpEnabled() ||
+         GetTargetInfoMode() == 1) &&
         !ent->player && ent->index > 32) {
         bool isBoss = false;
         if (ClassifyLocalHostileEntity(ent, modelName, isBoss)) {
@@ -1165,11 +1538,9 @@ bool WorldTracker::OnAddEntity(int /*type*/, cl_entity_t* ent, const char* model
                         if (perp <= maxPerp) {
                             // Instantly clear lingering vanilla ch4 residual HP on Target Info card!
                             SystemUiRouter::Instance().NotifyTargetKilled(it->cleanName, now);
-                            if (IsHitmarkerEnabled() && !ServerBridge::Instance().IsConnected()) {
-                                bool attacked = (now - hud.lastFireTime) <= 0.85 || hud.fireKick > 0.03f;
-                                if (attacked) {
-                                    hud.TriggerHitmarker(true, true, false);
-                                }
+                            if (IsHitmarkerEnabled() && !ServerBridge::Instance().IsConnected() &&
+                                ((now - hud.lastFireTime) <= 0.55 || hud.fireKick > 0.03f)) {
+                                hud.TriggerHitmarker(true, true, false);
                             }
                         }
                     }
@@ -1338,6 +1709,176 @@ void WorldTracker::Update(double now, float dt) {
             it = grenades_.erase(it);
         } else {
             ++it;
+        }
+    }
+
+    // 3b. Prune expired 3D Loot Pillar entries
+    for (auto it = lootItems_.begin(); it != lootItems_.end();) {
+        const bool expired = it->isPreview ? (now > it->expireAt) : ((now - it->lastSeenAt) > 0.28);
+        if (expired || (!it->isPreview && it->kind == LootKind::Ammo && !IsLootAmmoEnabled())) {
+            it = lootItems_.erase(it);
+        } else {
+            ++it;
+        }
+    }
+
+    // 3c. Update 3D Downed Teammate Ground Rings + Medkit Revive Progress (3.0s Sven Co-op cast)
+    downedRings_.clear();
+    if (IsReviveRingEnabled()) {
+        cl_entity_t* localEnt = g_engfuncs.GetLocalPlayer ? g_engfuncs.GetLocalPlayer() : nullptr;
+        const int localIdx = localEnt ? localEnt->index : 0;
+        const bool localScoreValid = (localIdx >= 1 && localIdx <= 32 && scoreSlots_[localIdx].valid);
+        const int localTeam = localScoreValid ? scoreSlots_[localIdx].team : 0;
+        const bool pvpProtoFresh = serverPvpActive_ && (now - lastPvpSyncAt_ <= 2.5);
+        const bool pvpJustEnded = (!serverPvpActive_ && (now - serverPvpOffAt_ <= 4.0));
+
+        const bool localHasMedkit =
+            hud.hasActiveWeapon && !hud.spectator && hud.health > 0 &&
+            (ContainsIgnoreCaseAscii(hud.rawWeaponSpriteName, "medkit") ||
+             ContainsIgnoreCaseAscii(hud.weaponName, "medkit"));
+        const bool localMedkitHasCharge =
+            (hud.ammoType < 0) || (hud.reserveAmmo >= 45) || (hud.clip >= 45);
+
+        auto isTeammateHoldingMedkit = [&](int idx) -> bool {
+            if (!studioApi_ || !studioApi_->GetModelByIndex) return false;
+            const int widx = livePoses_[idx].weaponModelIndex;
+            if (widx <= 0) return false;
+            const model_t* m = studioApi_->GetModelByIndex(widx);
+            if (!m || !m->name[0]) return false;
+            return ContainsIgnoreCaseAscii(m->name, "medkit");
+        };
+
+        for (int i = 1; i <= 32; ++i) {
+            if (i == localIdx) continue;
+            auto& ring = downedSlots_[i];
+            const auto& sc = scoreSlots_[i];
+            const auto& pose = livePoses_[i];
+
+            bool isSpec = false;
+            if (g_engfuncs.pfnGetPlayerInfo) {
+                hud_player_info_t info{};
+                g_engfuncs.pfnGetPlayerInfo(i, &info);
+                isSpec = (info.spectator != 0);
+            }
+            bool isRogue = false;
+            if (pvpProtoFresh) {
+                isRogue = pvpHostiles_[i].isHostile;
+            } else if (!pvpJustEnded && sc.valid) {
+                const bool teamMismatch = localScoreValid && (sc.team != localTeam) && (sc.team != 0 || localTeam != 0);
+                const bool hiddenByPvp = sc.hpHidden && sc.apHidden && sc.showExtras;
+                isRogue = teamMismatch || hiddenByPvp;
+            }
+
+            const bool isDownedCorpse =
+                sc.valid && sc.health <= 0 && !isSpec && !isRogue &&
+                pose.valid && pose.hasCorpseModel;
+
+            if (isDownedCorpse) {
+                if (!ring.active || ring.reviveBurst) {
+                    ring = DownedAgentRing{};
+                    ring.playerIndex = i;
+                    ring.active = true;
+                    ring.downSince = now;
+                }
+                const float dx = pose.origin[0] - ring.worldPos[0];
+                const float dy = pose.origin[1] - ring.worldPos[1];
+                const float dz = pose.origin[2] - ring.worldPos[2];
+                const bool moved = (dx * dx + dy * dy + dz * dz) > 16.0f;
+                ring.worldPos[0] = pose.origin[0];
+                ring.worldPos[1] = pose.origin[1];
+                ring.worldPos[2] = pose.origin[2];
+                if (!ring.hasFloorZ || moved) {
+                    ring.floorZ = TraceGroundFloorZ(ring.worldPos, 72.0f);
+                    ring.hasFloorZ = true;
+                }
+                ring.lastSeenAt = now;
+
+                // Check if local player is actively holding RMB medkit aimed at this downed corpse
+                bool revivingNow = false;
+                if (localHasMedkit && hud.attack2Held && (localMedkitHasCharge || ring.reviveProgress > 0.05f)) {
+                    float toCorpse[3] = {
+                        ring.worldPos[0] - hud.viewOrg[0],
+                        ring.worldPos[1] - hud.viewOrg[1],
+                        (ring.floorZ + 10.0f) - hud.viewOrg[2]
+                    };
+                    float dist = std::sqrt(toCorpse[0] * toCorpse[0] + toCorpse[1] * toCorpse[1] + toCorpse[2] * toCorpse[2]);
+                    if (dist <= 118.0f && dist > 1.0f) {
+                        float aimDot = (toCorpse[0] * hud.viewForward[0] +
+                                        toCorpse[1] * hud.viewForward[1] +
+                                        toCorpse[2] * hud.viewForward[2]) / dist;
+                        if (aimDot >= 0.68f) {
+                            revivingNow = true;
+                        }
+                    }
+                }
+
+                // Check if another living teammate is holding medkit right beside this downed corpse
+                bool allyReviving = false;
+                if (!revivingNow) {
+                    for (int j = 1; j <= 32; ++j) {
+                        if (j == i || j == localIdx) continue;
+                        if (!scoreSlots_[j].valid || scoreSlots_[j].health <= 0 || !livePoses_[j].valid) continue;
+                        float adx = livePoses_[j].origin[0] - ring.worldPos[0];
+                        float ady = livePoses_[j].origin[1] - ring.worldPos[1];
+                        float adz = livePoses_[j].origin[2] - ring.worldPos[2];
+                        if ((adx * adx + ady * ady) <= (94.0f * 94.0f) && std::fabs(adz) <= 58.0f &&
+                            isTeammateHoldingMedkit(j)) {
+                            allyReviving = true;
+                            break;
+                        }
+                    }
+                }
+
+                ring.beingRevived = (revivingNow || allyReviving);
+                if (revivingNow) {
+                    ring.reviveProgress = std::clamp(ring.reviveProgress + dt / 3.0f, 0.0f, 1.0f);
+                } else if (allyReviving) {
+                    ring.reviveProgress = std::clamp(ring.reviveProgress + dt / 3.0f, 0.0f, 0.94f);
+                } else if (ring.reviveProgress > 0.0f) {
+                    ring.reviveProgress = (std::max)(0.0f, ring.reviveProgress - dt * 1.45f);
+                }
+                downedRings_.push_back(ring);
+            } else if (ring.active) {
+                // Transition from downed -> revived alive teammate triggers 0.65s emerald completion burst!
+                if (!ring.reviveBurst && sc.valid && sc.health > 0 && (now - ring.lastSeenAt) <= 1.2) {
+                    ring.reviveBurst = true;
+                    ring.reviveBurstAt = now;
+                    ring.reviveProgress = 1.0f;
+                    ring.beingRevived = false;
+                }
+                if (ring.reviveBurst && (now - ring.reviveBurstAt) < 0.68) {
+                    downedRings_.push_back(ring);
+                } else {
+                    ring = DownedAgentRing{};
+                }
+            }
+        }
+
+        // Advance live preview downed ring (0 -> 100% green fill over 3.2s + emerald completion burst!)
+        if (previewDownedRing_.active) {
+            const double age = now - previewDownedRing_.downSince;
+            if (now > previewDownedRing_.expireAt) {
+                previewDownedRing_.active = false;
+            } else {
+                const float cycle = static_cast<float>(std::fmod(age, 4.2));
+                if (cycle < 3.0f) {
+                    previewDownedRing_.reviveBurst = false;
+                    previewDownedRing_.beingRevived = true;
+                    previewDownedRing_.reviveProgress = std::clamp(cycle / 3.0f, 0.0f, 1.0f);
+                } else if (cycle < 3.68f) {
+                    if (!previewDownedRing_.reviveBurst) {
+                        previewDownedRing_.reviveBurst = true;
+                        previewDownedRing_.reviveBurstAt = now - static_cast<double>(cycle - 3.0f);
+                    }
+                    previewDownedRing_.reviveProgress = 1.0f;
+                    previewDownedRing_.beingRevived = false;
+                } else {
+                    previewDownedRing_.reviveBurst = false;
+                    previewDownedRing_.beingRevived = false;
+                    previewDownedRing_.reviveProgress = 0.0f;
+                }
+                downedRings_.push_back(previewDownedRing_);
+            }
         }
     }
 
@@ -1706,6 +2247,7 @@ void WorldTracker::ProjectForRender(int viewportWidth, int viewportHeight) {
             m.hasWorldPos = true;
 
             RadarPlayerBlip blip{};
+            blip.playerIndex = i;
             blip.worldPos[0] = baseOrg[0];
             blip.worldPos[1] = baseOrg[1];
             blip.worldPos[2] = baseOrg[2];
@@ -1974,6 +2516,74 @@ void WorldTracker::ProjectForRender(int viewportWidth, int viewportHeight) {
             tm3dWasShown_[i] = true;
         }
     }
+}
+
+std::vector<NearbyAllyInfo> WorldTracker::FindNearestAliveTeammates(int maxCount) const {
+    std::vector<NearbyAllyInfo> out;
+    if (maxCount <= 0) return out;
+
+    const auto& hud = GetHudState();
+    const cl_entity_t* localEnt = g_engfuncs.GetLocalPlayer ? g_engfuncs.GetLocalPlayer() : nullptr;
+    const int localIdx = localEnt ? localEnt->index : 0;
+
+    out.reserve(8);
+    for (int i = 1; i <= 32; ++i) {
+        if (i == localIdx) continue;
+        const auto& sc = scoreSlots_[i];
+        if (!sc.valid || sc.health <= 0 || sc.hpHidden) continue;
+        if (pvpHostiles_[i].isHostile) continue;
+        if (!livePoses_[i].valid) continue;
+
+        hud_player_info_t hpi{};
+        if (g_engfuncs.pfnGetPlayerInfo) g_engfuncs.pfnGetPlayerInfo(i, &hpi);
+        if (!hpi.name || !hpi.name[0] || hpi.spectator) continue;
+
+        const float dx = livePoses_[i].origin[0] - hud.viewOrg[0];
+        const float dy = livePoses_[i].origin[1] - hud.viewOrg[1];
+        const float dz = livePoses_[i].origin[2] - hud.viewOrg[2];
+        const float dU = std::sqrt(dx * dx + dy * dy + dz * dz);
+
+        NearbyAllyInfo info{};
+        info.playerIndex = i;
+        info.name = hpi.name;
+        info.distMeters = dU / kUnitsPerMeter;
+        out.push_back(std::move(info));
+    }
+
+    std::sort(out.begin(), out.end(), [](const NearbyAllyInfo& a, const NearbyAllyInfo& b) {
+        return a.distMeters < b.distMeters;
+    });
+    if (static_cast<int>(out.size()) > maxCount) {
+        out.resize(static_cast<size_t>(maxCount));
+    }
+    return out;
+}
+
+bool WorldTracker::FindNearestAliveTeammate(std::string& outName, float& outDistMeters) const {
+    auto list = FindNearestAliveTeammates(1);
+    if (list.empty()) return false;
+    outName = list[0].name;
+    outDistMeters = list[0].distMeters;
+    return true;
+}
+
+bool WorldTracker::GetPlayerVitalsByIndex(int clientIndex, std::string& outName, int& outHp, int& outAp, bool& outDead) const {
+    if (clientIndex < 1 || clientIndex > 32) return false;
+    hud_player_info_t hpi{};
+    if (g_engfuncs.pfnGetPlayerInfo) g_engfuncs.pfnGetPlayerInfo(clientIndex, &hpi);
+    if (!hpi.name || !hpi.name[0]) return false;
+    outName = hpi.name;
+    const auto& sc = scoreSlots_[clientIndex];
+    if (sc.valid) {
+        outHp = (std::max)(0, sc.health);
+        outAp = (std::max)(0, sc.armor);
+        outDead = (sc.health <= 0);
+    } else {
+        outHp = 100;
+        outAp = 0;
+        outDead = false;
+    }
+    return true;
 }
 
 } // namespace sdiv

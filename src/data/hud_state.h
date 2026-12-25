@@ -84,6 +84,8 @@ struct HudState {
     bool paused = false;
     bool intermission = false;
     bool spectator = false;
+    int spectatorMode = 0;   // iuser1: 1=Locked, 2=FreeChase, 3=Roaming, 4=InEye, 5=MapFree, 6=MapChase
+    int spectatorTarget = 0; // iuser2: observed player index (1..32)
     bool hideCombatHud = false; // Spectator, dead, or HIDEHUD_ALL/HEALTH active
     bool isThirdPerson = false;
     int hideHud = 0;
@@ -142,6 +144,7 @@ struct HudState {
     std::array<DamageHit, kMaxDamageHits> damageHits{};
     HitmarkerState hitmarker{};
     double lastFireTime = -100.0;
+    bool attack2Held = false; // IN_ATTACK2 live state (drives local medkit revive ring progress)
     float lastLocalFrags = -999999.0f;
     bool hasLocalFrags = false;
 
@@ -266,6 +269,8 @@ struct HudState {
         }
         hideHud = 0;
         spectator = false;
+        spectatorMode = 0;
+        spectatorTarget = 0;
         hideCombatHud = false;
         hasAngles = false;
         fov = 90.0f;

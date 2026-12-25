@@ -57,6 +57,9 @@ uniform float uDmgFlash[6]; // 0..1 white-hot impact flash
 uniform float uPulseProgress; // 0..1 expanding SHD Watch / Armor Shatter radial ring (<=0 off)
 uniform vec3 uPulseColor;
 
+uniform float uVignetteAlpha; // 0..0.65 subtle screen-edge critical HP / armor-shatter vignette
+uniform vec3 uVignetteColor;
+
 out vec4 outColor;
 
 const float PI = 3.14159265359;
@@ -101,12 +104,27 @@ void main() {
     vec2 p = (screenPx - centerPx) / max(uDpScale, 0.5);
     float aa = 1.0 / max(uDpScale, 0.5);
 
-    // Early discard outside central tactical zone (massive GPU savings)
-    if (dot(p, p) > 135.0 * 135.0) {
-        discard;
+    vec4 col = vec4(0.0);
+
+    // Optional restrained screen-edge low-HP / armor-shatter vignette (evaluated cheaply across viewport)
+    if (uVignetteAlpha > 0.002) {
+        vec2 ndc = (screenPx / max(uViewport, vec2(1.0))) * 2.0 - 1.0;
+        float rEdge = length(ndc * vec2(0.90, 1.04));
+        float vMask = smoothstep(0.58, 1.38, rEdge);
+        float va = vMask * vMask * uVignetteAlpha;
+        if (va > 0.002) {
+            col = over(col, vec4(uVignetteColor, va));
+        }
     }
 
-    vec4 col = vec4(0.0);
+    // Early exit outside central tactical zone (massive GPU savings when vignette is off or outer rim only)
+    if (dot(p, p) > 135.0 * 135.0) {
+        if (col.a <= 0.002) {
+            discard;
+        }
+        outColor = col;
+        return;
+    }
 
     // -----------------------------------------------------------------------
     // 1. Directional Damage Arcs (Division 2 snap-in tapered crimson arcs)
@@ -484,6 +502,8 @@ bool TacticalOverlay::CreateProgram() {
 
     locPulseProgress_ = gl_.GetUniformLocation(program_, "uPulseProgress");
     locPulseColor_ = gl_.GetUniformLocation(program_, "uPulseColor");
+    locVignetteAlpha_ = gl_.GetUniformLocation(program_, "uVignetteAlpha");
+    locVignetteColor_ = gl_.GetUniformLocation(program_, "uVignetteColor");
     return true;
 }
 
@@ -581,7 +601,30 @@ void TacticalOverlay::Render(int viewportWidth, int viewportHeight, const HudSta
         }
     }
 
-    if (!showAmmoArc && !showCrosshair && dmgCount == 0 && hmAlpha <= 0.005f && pulseProgress <= 0.002f) {
+    // Subtle Division 2 screen-edge critical HP breathing vignette / armor-shatter ice-cyan sweep
+    float vigAlpha = 0.0f;
+    float vigR = 0.96f, vigG = 0.14f, vigB = 0.12f;
+    if (IsVignetteEnabled() && !state.hideCombatHud && !state.spectator && state.health > 0) {
+        const float maxVig = GetVignetteAlpha();
+        const int baseHp = (std::max)(1, GetBaseMaxHealth());
+        if (state.health * 100 <= baseHp * 25) {
+            const float wave = 0.5f + 0.5f * std::sin(static_cast<float>(state.elapsedTime) * 6.4f);
+            vigAlpha = maxVig * (0.26f + 0.28f * wave);
+            vigR = 0.95f; vigG = 0.12f; vigB = 0.10f;
+        }
+        const float brkAge = static_cast<float>(state.elapsedTime - state.lastArmorBreakAt);
+        if (brkAge >= 0.0f && brkAge < 0.55f) {
+            const float bt = 1.0f - (brkAge / 0.55f);
+            const float shA = maxVig * bt * bt * 0.52f;
+            if (shA > vigAlpha) {
+                vigAlpha = shA;
+                vigR = 0.36f; vigG = 0.86f; vigB = 1.00f;
+            }
+        }
+    }
+
+    if (!showAmmoArc && !showCrosshair && dmgCount == 0 && hmAlpha <= 0.005f &&
+        pulseProgress <= 0.002f && vigAlpha <= 0.002f) {
         return;
     }
 
@@ -675,6 +718,8 @@ void TacticalOverlay::Render(int viewportWidth, int viewportHeight, const HudSta
 
     gl_.Uniform1f(locPulseProgress_, pulseProgress);
     gl_.Uniform3f(locPulseColor_, pulseR, pulseG, pulseB);
+    gl_.Uniform1f(locVignetteAlpha_, vigAlpha);
+    gl_.Uniform3f(locVignetteColor_, vigR, vigG, vigB);
 
     gl_.BindVertexArray(vao_);
     glDrawArrays(GL_TRIANGLES, 0, 3);

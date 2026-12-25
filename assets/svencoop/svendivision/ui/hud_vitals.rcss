@@ -290,6 +290,10 @@ body {
     background-color: rgba(255, 52, 42, 252);
 }
 
+.mag-gauge-fill.reload-flash {
+    background-color: #FFF0C8;
+}
+
 .mag-gauge-ticks {
     display: flex;
     flex-direction: column;

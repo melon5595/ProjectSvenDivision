@@ -16,6 +16,9 @@
 #include <cstdarg>
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
+#include <map>
+#include <string>
 
 namespace sdiv {
 
@@ -39,7 +42,7 @@ void CmdReloadUi() {
 }
 
 void CmdVersion() {
-    Log("ProjectSvenDivision v0.9.22 (The Division 2 Stylized Frosted Holographic HUD + Open Bridge)\n");
+    Log("ProjectSvenDivision v0.9.23 (The Division 2 Stylized Frosted Holographic HUD + Open Bridge)\n");
 }
 
 void CmdMenu() {
@@ -64,8 +67,29 @@ void CmdTestPickup() { TriggerSamplePickup(); }
 void CmdTestHev() { TriggerSampleHevHazard(); }
 void CmdTestDamage() { TriggerSampleArmorBreak(); }
 void CmdTestGrenade() { TriggerSampleGrenade(); }
+void CmdTestVfx() { TriggerSampleWorldVfx(); }
 void CmdTestWidget() { TriggerSampleWidget(); }
 void CmdResetLayout() { ResetLayoutCvarsToDefault(); }
+
+void CmdPresetName() {
+    if (!g_engfuncs.Cmd_Argc || !g_engfuncs.Cmd_Argv) return;
+    if (g_engfuncs.Cmd_Argc() < 3) {
+        Log("Usage: sdiv_preset_name <1-4> <name>\n");
+        return;
+    }
+    int slot = std::atoi(g_engfuncs.Cmd_Argv(1));
+    std::string name;
+    for (int i = 2; i < g_engfuncs.Cmd_Argc(); ++i) {
+        if (!name.empty()) name.push_back(' ');
+        const char* a = g_engfuncs.Cmd_Argv(i);
+        if (a) name += a;
+    }
+    if (SetUserPresetName(slot, name)) {
+        Log("Renamed preset slot #%d to '%s'.\n", slot, GetUserPresetName(slot).c_str());
+    } else {
+        Log("Invalid preset slot (use 1..4).\n");
+    }
+}
 
 } // namespace
 
@@ -201,6 +225,11 @@ void TriggerSampleArmorBreak() {
 void TriggerSampleGrenade() {
     WorldTracker::Instance().AddSampleGrenade(GetHudState().elapsedTime);
     Log("Spawned sample Division 2 grenade hazard warning (front + rear direction).\n");
+}
+
+void TriggerSampleWorldVfx() {
+    WorldTracker::Instance().AddSampleWorldVfx(GetHudState().elapsedTime);
+    Log("Spawned sample 3D Division 2 downed revive ring + 5 color-coded loot pillars ahead.\n");
 }
 
 void TriggerSampleWidget() {
@@ -417,6 +446,16 @@ void ResetAllCvarsToDefault() {
     SetCvarFloat("sdiv_grenade_range", 10.0f);
     SetCvarFloat("sdiv_spd_color", 1.0f);
     SetCvarFloat("sdiv_autojump", 0.0f);
+    SetCvarFloat("sdiv_spec_hud", 1.0f);
+    SetCvarFloat("sdiv_vignette", 1.0f);
+    SetCvarFloat("sdiv_vignette_alpha", 0.55f);
+    SetCvarFloat("sdiv_revive_ring", 1.0f);
+    SetCvarFloat("sdiv_loot_beams", 1.0f);
+    SetCvarFloat("sdiv_loot_ammo", 1.0f);
+    SetCvarFloat("sdiv_loot_badge", 1.0f);
+    SetCvarFloat("sdiv_loot_width", 1.15f);
+    SetCvarFloat("sdiv_loot_range", 22.0f);
+    SetCvarFloat("sdiv_loot_alpha", 0.85f);
     SetCvarFloat("sdiv_world_dmg_num", 1.0f);
     SetCvarFloat("sdiv_dmg_scale", 0.82f);
     SetCvarFloat("sdiv_dmg_motion", 0.0f);
@@ -637,6 +676,16 @@ void RegisterCvarsAndCommands() {
     g_cvars.grenadeRange = g_engfuncs.pfnRegisterVariable("sdiv_grenade_range", "10.0", FCVAR_CLIENTDLL | FCVAR_ARCHIVE);
     g_cvars.spdColor = g_engfuncs.pfnRegisterVariable("sdiv_spd_color", "1", FCVAR_CLIENTDLL | FCVAR_ARCHIVE);
     g_cvars.autoJump = g_engfuncs.pfnRegisterVariable("sdiv_autojump", "0", FCVAR_CLIENTDLL | FCVAR_ARCHIVE);
+    g_cvars.specHud = g_engfuncs.pfnRegisterVariable("sdiv_spec_hud", "1", FCVAR_CLIENTDLL | FCVAR_ARCHIVE);
+    g_cvars.vignette = g_engfuncs.pfnRegisterVariable("sdiv_vignette", "1", FCVAR_CLIENTDLL | FCVAR_ARCHIVE);
+    g_cvars.vignetteAlpha = g_engfuncs.pfnRegisterVariable("sdiv_vignette_alpha", "0.55", FCVAR_CLIENTDLL | FCVAR_ARCHIVE);
+    g_cvars.reviveRing = g_engfuncs.pfnRegisterVariable("sdiv_revive_ring", "1", FCVAR_CLIENTDLL | FCVAR_ARCHIVE);
+    g_cvars.lootBeams = g_engfuncs.pfnRegisterVariable("sdiv_loot_beams", "1", FCVAR_CLIENTDLL | FCVAR_ARCHIVE);
+    g_cvars.lootAmmo = g_engfuncs.pfnRegisterVariable("sdiv_loot_ammo", "1", FCVAR_CLIENTDLL | FCVAR_ARCHIVE);
+    g_cvars.lootBadge = g_engfuncs.pfnRegisterVariable("sdiv_loot_badge", "1", FCVAR_CLIENTDLL | FCVAR_ARCHIVE);
+    g_cvars.lootWidth = g_engfuncs.pfnRegisterVariable("sdiv_loot_width", "1.15", FCVAR_CLIENTDLL | FCVAR_ARCHIVE);
+    g_cvars.lootRange = g_engfuncs.pfnRegisterVariable("sdiv_loot_range", "22.0", FCVAR_CLIENTDLL | FCVAR_ARCHIVE);
+    g_cvars.lootAlpha = g_engfuncs.pfnRegisterVariable("sdiv_loot_alpha", "0.85", FCVAR_CLIENTDLL | FCVAR_ARCHIVE);
     g_cvars.dumpHudText = g_engfuncs.pfnRegisterVariable("sdiv_dump_hudtext", "0", FCVAR_CLIENTDLL);
     g_cvars.debug = g_engfuncs.pfnRegisterVariable("sdiv_debug", "0", FCVAR_CLIENTDLL);
 
@@ -656,8 +705,10 @@ void RegisterCvarsAndCommands() {
     g_engfuncs.pfnAddCommand("sdiv_test_hev", CmdTestHev);
     g_engfuncs.pfnAddCommand("sdiv_test_damage", CmdTestDamage);
     g_engfuncs.pfnAddCommand("sdiv_test_grenade", CmdTestGrenade);
+    g_engfuncs.pfnAddCommand("sdiv_test_vfx", CmdTestVfx);
     g_engfuncs.pfnAddCommand("sdiv_test_widget", CmdTestWidget);
     g_engfuncs.pfnAddCommand("sdiv_reset_layout", CmdResetLayout);
+    g_engfuncs.pfnAddCommand("sdiv_preset_name", CmdPresetName);
 }
 
 bool IsPluginEnabled() { return !g_cvars.enable || g_cvars.enable->value != 0.0f; }
@@ -817,6 +868,209 @@ bool IsGrenadeWarnEnabled() { return IsPluginEnabled() && (!g_cvars.grenadeWarn 
 float GetGrenadeWarnRangeMeters() { return std::clamp(g_cvars.grenadeRange ? g_cvars.grenadeRange->value : 10.0f, 4.0f, 25.0f); }
 bool IsSpdColorEnabled() { return !g_cvars.spdColor || g_cvars.spdColor->value != 0.0f; }
 bool IsAutoJumpEnabled() { return IsPluginEnabled() && (g_cvars.autoJump && g_cvars.autoJump->value != 0.0f); }
+bool IsSpecHudEnabled() { return IsPluginEnabled() && (!g_cvars.specHud || g_cvars.specHud->value != 0.0f); }
+bool IsVignetteEnabled() { return IsPluginEnabled() && (!g_cvars.vignette || g_cvars.vignette->value != 0.0f); }
+float GetVignetteAlpha() { return std::clamp(g_cvars.vignetteAlpha ? g_cvars.vignetteAlpha->value : 0.55f, 0.15f, 1.00f); }
+bool IsReviveRingEnabled() { return IsPluginEnabled() && (!g_cvars.reviveRing || g_cvars.reviveRing->value != 0.0f); }
+bool IsLootBeamsEnabled() { return IsPluginEnabled() && (!g_cvars.lootBeams || g_cvars.lootBeams->value != 0.0f); }
+bool IsLootAmmoEnabled() { return IsLootBeamsEnabled() && (!g_cvars.lootAmmo || g_cvars.lootAmmo->value != 0.0f); }
+bool IsLootBadgeEnabled() { return IsLootBeamsEnabled() && (!g_cvars.lootBadge || g_cvars.lootBadge->value != 0.0f); }
+float GetLootBeamWidth() { return std::clamp(g_cvars.lootWidth ? g_cvars.lootWidth->value : 1.15f, 0.65f, 1.60f); }
+float GetLootBeamRangeMeters() { return std::clamp(g_cvars.lootRange ? g_cvars.lootRange->value : 22.0f, 8.0f, 45.0f); }
+float GetLootBeamAlpha() { return std::clamp(g_cvars.lootAlpha ? g_cvars.lootAlpha->value : 0.85f, 0.25f, 1.00f); }
+
+namespace {
+
+std::string GetPresetsIniPath() {
+    const std::string root = GetAssetRootDir();
+    return root.empty() ? std::string() : (root + "\\presets.ini");
+}
+
+static constexpr const char* kPresetFloatCvars[] = {
+    "sdiv_vitals", "sdiv_hide_vanilla", "sdiv_hide_spec", "sdiv_crosshair_ammo", "sdiv_damage_arc",
+    "sdiv_crosshair", "sdiv_xhair_style", "sdiv_xhair_color", "sdiv_xhair_size", "sdiv_xhair_thick",
+    "sdiv_xhair_gap", "sdiv_xhair_dot", "sdiv_xhair_outline", "sdiv_xhair_dynamic", "sdiv_xhair_alpha",
+    "sdiv_arc_pos", "sdiv_arc_color", "sdiv_arc_radius", "sdiv_arc_thick", "sdiv_arc_alpha",
+    "sdiv_hitmarker", "sdiv_hitmarker_style", "sdiv_wpn_selector", "sdiv_wpn_cols", "sdiv_wpn_card",
+    "sdiv_wpnsel_x", "sdiv_wpnsel_y", "sdiv_wpnsel_scale", "sdiv_pickup", "sdiv_pickup_x",
+    "sdiv_pickup_y", "sdiv_pickup_scale", "sdiv_hev_status", "sdiv_blur", "sdiv_glass_alpha",
+    "sdiv_minimap", "sdiv_minimap_lidar", "sdiv_minimap_range", "sdiv_minimap_lidar_alpha",
+    "sdiv_minimap_x", "sdiv_minimap_y", "sdiv_minimap_scale", "sdiv_rail_x", "sdiv_rail_y",
+    "sdiv_rail_scale", "sdiv_squad_2d", "sdiv_squad_max", "sdiv_squad_3d", "sdiv_pvp_rogue",
+    "sdiv_tm3d_wall", "sdiv_tm3d_dist_mode", "sdiv_tm3d_bars", "sdiv_tm3d_diamond", "sdiv_tm3d_stack",
+    "sdiv_tm3d_max", "sdiv_tm3d_range", "sdiv_tm3d_scale", "sdiv_tm3d_alpha", "sdiv_tm3d_height",
+    "sdiv_ally_glow", "sdiv_ally_glow_mode", "sdiv_ally_glow_color", "sdiv_ally_glow_dist",
+    "sdiv_ally_glow_thick", "sdiv_ally_glow_walldist", "sdiv_isac", "sdiv_isac_x", "sdiv_isac_y",
+    "sdiv_isac_scale", "sdiv_notify", "sdiv_notify_style", "sdiv_center", "sdiv_center_style",
+    "sdiv_textmenu", "sdiv_textmenu_style", "sdiv_vote", "sdiv_vote_x", "sdiv_vote_y",
+    "sdiv_vote_scale", "sdiv_chat", "sdiv_chat_idle_style", "sdiv_chat_time", "sdiv_chat_chan",
+    "sdiv_chat_diamond", "sdiv_chat_lines", "sdiv_chat_fade", "sdiv_chat_width", "sdiv_chat_font",
+    "sdiv_chat_alpha", "sdiv_chat_scale", "sdiv_chat_x", "sdiv_chat_y", "sdiv_scoreboard",
+    "sdiv_sb_avatar", "sdiv_sb_vitals", "sdiv_sb_loss", "sdiv_sb_steamid", "sdiv_sb_scale",
+    "sdiv_target_info", "sdiv_target_pos", "sdiv_target_style", "sdiv_ecco_credits",
+    "sdiv_grenade_warn", "sdiv_grenade_range", "sdiv_spd_color", "sdiv_spec_hud",
+    "sdiv_vignette", "sdiv_vignette_alpha", "sdiv_revive_ring", "sdiv_loot_beams", "sdiv_loot_ammo",
+    "sdiv_loot_badge", "sdiv_loot_width", "sdiv_loot_range", "sdiv_loot_alpha", "sdiv_hud_1p_x", "sdiv_hud_1p_y", "sdiv_hud_3p_x",
+    "sdiv_hud_3p_y", "sdiv_hud_scale", "sdiv_squad_x", "sdiv_squad_y", "sdiv_squad_scale",
+    "sdiv_wpn_x", "sdiv_wpn_y", "sdiv_wpn_scale", "sdiv_center_x", "sdiv_center_y",
+    "sdiv_center_scale", "sdiv_menu_x", "sdiv_menu_y", "sdiv_menu_scale", "sdiv_overlay_scale",
+    "sdiv_tilt_strength", "sdiv_sway_strength", "sdiv_glitch_strength"
+};
+
+using PresetIniMap = std::map<std::string, std::map<std::string, std::string>>;
+
+PresetIniMap ReadPresetsIniFile(const std::string& path) {
+    PresetIniMap sections;
+    std::ifstream in(path);
+    std::string curSec;
+    std::string line;
+    while (in.is_open() && std::getline(in, line)) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (line.empty() || line[0] == '#' || line[0] == ';') continue;
+        if (line.front() == '[' && line.back() == ']') {
+            curSec = line.substr(1, line.size() - 2);
+            continue;
+        }
+        size_t eq = line.find('=');
+        if (!curSec.empty() && eq != std::string::npos) {
+            sections[curSec][line.substr(0, eq)] = line.substr(eq + 1);
+        }
+    }
+    return sections;
+}
+
+bool WritePresetsIniFile(const std::string& path, const PresetIniMap& sections) {
+    std::ofstream out(path, std::ios::out | std::ios::trunc);
+    if (!out.is_open()) return false;
+    out << "# ProjectSvenDivision User Presets (presets.ini)\n";
+    for (const auto& sec : sections) {
+        out << "\n[" << sec.first << "]\n";
+        for (const auto& kv : sec.second) {
+            out << kv.first << "=" << kv.second << "\n";
+        }
+    }
+    return true;
+}
+
+std::string SanitizePresetName(const std::string& raw) {
+    std::string out;
+    out.reserve(raw.size());
+    for (char c : raw) {
+        if (c == '\r' || c == '\n' || c == '=' || c == '[' || c == ']') continue;
+        out.push_back(c);
+        if (out.size() >= 36) break;
+    }
+    while (!out.empty() && out.front() == ' ') out.erase(out.begin());
+    while (!out.empty() && out.back() == ' ') out.pop_back();
+    return out;
+}
+
+} // namespace
+
+bool HasUserPreset(int slot) {
+    if (slot < 1 || slot > 4) return false;
+    const std::string path = GetPresetsIniPath();
+    if (path.empty()) return false;
+    auto sections = ReadPresetsIniFile(path);
+    auto it = sections.find("slot" + std::to_string(slot));
+    if (it == sections.end()) return false;
+    // A slot counts as saved if it has at least one sdiv_* key stored
+    for (const auto& kv : it->second) {
+        if (kv.first.rfind("sdiv_", 0) == 0) return true;
+    }
+    return false;
+}
+
+std::string GetUserPresetName(int slot) {
+    if (slot < 1 || slot > 4) return {};
+    const std::string path = GetPresetsIniPath();
+    if (!path.empty()) {
+        auto sections = ReadPresetsIniFile(path);
+        auto it = sections.find("slot" + std::to_string(slot));
+        if (it != sections.end()) {
+            auto nit = it->second.find("name");
+            if (nit != it->second.end() && !nit->second.empty()) {
+                return nit->second;
+            }
+        }
+    }
+    const bool hasSaved = HasUserPreset(slot);
+    if (hasSaved) {
+        return TrStr("preset.default_name", "\xE8\x87\xAA\xE5\xAE\x9A\xE4\xB9\x89\xE9\x85\x8D\xE7\xBD\xAE") + " #" + std::to_string(slot);
+    }
+    return TrStr("preset.empty_slot", "\xE7\xA9\xBA\xE6\xA7\xBD\xE4\xBD\x8D") + " #" + std::to_string(slot);
+}
+
+bool SetUserPresetName(int slot, const std::string& name) {
+    if (slot < 1 || slot > 4) return false;
+    const std::string path = GetPresetsIniPath();
+    if (path.empty()) return false;
+    auto sections = ReadPresetsIniFile(path);
+    const std::string secName = "slot" + std::to_string(slot);
+    std::string clean = SanitizePresetName(name);
+    if (clean.empty()) {
+        sections[secName].erase("name");
+    } else {
+        sections[secName]["name"] = clean;
+    }
+    return WritePresetsIniFile(path, sections);
+}
+
+bool SaveUserPreset(int slot) {
+    if (slot < 1 || slot > 4 || !g_engfuncs.pfnGetCvarFloat) return false;
+    const std::string path = GetPresetsIniPath();
+    if (path.empty()) return false;
+
+    auto sections = ReadPresetsIniFile(path);
+    const std::string secName = "slot" + std::to_string(slot);
+    std::string prevName;
+    if (auto it = sections.find(secName); it != sections.end()) {
+        if (auto nit = it->second.find("name"); nit != it->second.end()) {
+            prevName = nit->second;
+        }
+    }
+
+    auto& dst = sections[secName];
+    dst.clear();
+    if (!prevName.empty()) {
+        dst["name"] = prevName;
+    }
+    for (const char* name : kPresetFloatCvars) {
+        char buf[32];
+        std::snprintf(buf, sizeof(buf), "%.3f", g_engfuncs.pfnGetCvarFloat(name));
+        dst[name] = buf;
+    }
+    dst["sdiv_slots"] = GetSlotsConfig();
+
+    if (!WritePresetsIniFile(path, sections)) return false;
+    Log("Saved user preset slot %d to presets.ini.\n", slot);
+    return true;
+}
+
+bool LoadUserPreset(int slot) {
+    if (slot < 1 || slot > 4) return false;
+    const std::string path = GetPresetsIniPath();
+    if (path.empty()) return false;
+    auto sections = ReadPresetsIniFile(path);
+    auto it = sections.find("slot" + std::to_string(slot));
+    if (it == sections.end()) return false;
+
+    int applied = 0;
+    for (const auto& kv : it->second) {
+        if (kv.first == "sdiv_slots") {
+            SetCvarString("sdiv_slots", kv.second.c_str());
+            ++applied;
+        } else if (kv.first.rfind("sdiv_", 0) == 0) {
+            SetCvarFloat(kv.first.c_str(), static_cast<float>(std::atof(kv.second.c_str())));
+            ++applied;
+        }
+    }
+    if (applied > 0) {
+        Log("Loaded user preset slot %d (%d settings).\n", slot, applied);
+        return true;
+    }
+    return false;
+}
 
 void Log(const char* fmt, ...) {
     char buf[1024];

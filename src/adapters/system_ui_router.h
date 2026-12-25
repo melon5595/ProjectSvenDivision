@@ -120,6 +120,14 @@ enum class ChatSubKind {
     System
 };
 
+struct LocalDeathInfo {
+    bool valid = false;
+    std::string killerName;
+    std::string causeLabel;
+    bool isSuicide = false;
+    double diedAt = -100.0;
+};
+
 struct ChatEntry {
     uint64_t id = 0;
     ChatCategory category = ChatCategory::System;
@@ -155,6 +163,12 @@ public:
     void HandleVoteMenu(int voteType, const std::string& prompt, const std::string& yesLabel,
                         const std::string& noLabel, double now);
     void HandleEndVote(double now);
+
+    // Pass-through local death cause spy for AGENT DOWN panel (never suppresses vanilla DeathMsg or Notify)
+    void RecordLocalDeathMsg(int killerIdx, int victimIdx, const std::string& weaponRaw, double now);
+    void TryRecordLocalDeathText(const std::string& text, double now);
+    const LocalDeathInfo& GetLastLocalDeath() const { return lastLocalDeath_; }
+    void ClearLastLocalDeath() { lastLocalDeath_ = LocalDeathInfo{}; }
 
     // Division 2 Dual-State Chatbox (SayText + HUD_PRINTTALK)
     void AddChatRawSayText(int senderIndex, const std::string& rawText, double now);
@@ -204,6 +218,7 @@ private:
     VoteState vote_{};
     std::vector<ChatEntry> chatLog_;
     uint64_t nextChatId_ = 1;
+    LocalDeathInfo lastLocalDeath_{};
     int chatTab_ = 0;    // 0=all, 1=player, 2=system
     int chatScroll_ = 0; // lines scrolled up from bottom
     double lastChatAt_ = -100.0;

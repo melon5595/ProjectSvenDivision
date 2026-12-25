@@ -76,7 +76,7 @@ public:
     uint32_t GetGridVersion() const { return gridVersion_; }
     uint32_t GetSelectionVersion() const { return selectionVersion_; }
     bool GetWeaponDisplayAndSprite(int id, std::string& outLabel, std::string& outSpritePath) const;
-    std::string ResolveSpritePathByName(const std::string& rawName) const;
+    std::string ResolveSpritePathByName(const std::string& rawName, const std::string& modelPathHint = {}) const;
     WeaponSelectorView BuildView() const;
 
 private:

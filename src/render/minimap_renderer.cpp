@@ -582,8 +582,10 @@ void MinimapRenderer::Render(int viewportWidth, int viewportHeight) {
         }
     }
 
-    // 2c. Teammates (Division 2 Cyan-Blue Dots) & PvP Rogue Agents (Pulsing Crimson Dots)
+    // 2c. Teammates (Squad-Matched Color Dots), Downed Med-Pulse Beacons & PvP Rogue Agents
     const float roguePulse = 0.75f + 0.25f * std::sin(static_cast<float>(now) * 6.0f);
+    const float downPulse = 0.55f + 0.45f * std::sin(static_cast<float>(now) * 6.8f);
+    const int squadColorMode = GetAllyGlowColorMode();
     for (const auto& blip : tracker.GetRadarBlips()) {
         float dx = blip.worldPos[0] - hud.viewOrg[0];
         float dy = blip.worldPos[1] - hud.viewOrg[1];
@@ -604,13 +606,47 @@ void MinimapRenderer::Render(int viewportWidth, int viewportHeight) {
             PushDisc(bx, by, dotR + 1.5f * dpi, 12, 0.12f, 0.02f, 0.02f, 0.82f);
             PushDisc(bx, by, dotR, 12, 1.0f, 0.18f, 0.15f, 0.96f * roguePulse);
         } else if (blip.isAlive) {
-            // Iconic Division 2 bright cyan ring + crisp white core (matches Ref 2!)
-            PushDisc(bx, by, dotR + 1.4f * dpi, 12, 0.04f, 0.12f, 0.18f, 0.78f);
-            PushDisc(bx, by, dotR, 12, 0.36f, 0.88f, 1.0f, 0.96f);
-            PushDisc(bx, by, dotR * 0.45f, 10, 0.98f, 1.0f, 1.0f, 0.96f);
+            // Sync living teammate radar dot color with the 10-color squad palette / ally color mode
+            SquadColorRgb sc = (blip.playerIndex >= 1 && blip.playerIndex <= 32)
+                                   ? WorldTracker::GetSquadColor(blip.playerIndex, squadColorMode)
+                                   : SquadColorRgb{92, 224, 255, "#5CE0FF"};
+            const float sr = static_cast<float>(sc.r) / 255.0f;
+            const float sg = static_cast<float>(sc.g) / 255.0f;
+            const float sb = static_cast<float>(sc.b) / 255.0f;
+            PushDisc(bx, by, dotR + 1.4f * dpi, 12, 0.04f, 0.08f, 0.12f, 0.80f);
+            PushDisc(bx, by, dotR, 12, sr, sg, sb, 0.96f);
+            PushDisc(bx, by, dotR * 0.44f, 10, 0.98f, 1.0f, 1.0f, 0.96f);
         } else {
-            // Downed teammate: subtle muted orange-red cross/dot
-            PushDisc(bx, by, dotR * 0.85f, 10, 1.0f, 0.38f, 0.24f, 0.82f);
+            // Downed teammate: pulsing crimson halo + crisp white-red rescue cross!
+            const float crossHalf = (clamped ? 3.8f : 4.6f) * scale * dpi;
+            const float crossThick = (std::max)(1.4f, 1.6f * scale * dpi);
+            PushDisc(bx, by, crossHalf * (1.25f + 0.35f * downPulse), 12, 1.0f, 0.16f, 0.14f, 0.34f * downPulse);
+            PushDisc(bx, by, crossHalf + 1.2f * dpi, 12, 0.14f, 0.02f, 0.02f, 0.84f);
+            PushLine(bx - crossHalf, by, bx + crossHalf, by, crossThick, 1.0f, 0.32f, 0.28f, 0.96f);
+            PushLine(bx, by - crossHalf, bx, by + crossHalf, crossThick, 1.0f, 0.32f, 0.28f, 0.96f);
+        }
+    }
+
+    // 2c-bis. Live Nearby Grenades / Explosives pulsing hazard dots on radar
+    if (IsGrenadeWarnEnabled()) {
+        const float grenPulse = 0.50f + 0.50f * std::sin(static_cast<float>(now) * 14.0f);
+        for (const auto& g : tracker.GetGrenades()) {
+            if (!g.armed || g.isPreview) continue;
+            float dx = g.worldPos[0] - hud.viewOrg[0];
+            float dy = g.worldPos[1] - hud.viewOrg[1];
+            float rx = 0.0f, ry = 0.0f;
+            WorldDeltaToRadar(dx, dy, yawRad, rangeUnits, rx, ry);
+            float len = std::hypot(rx, ry);
+            if (len > 0.90f) {
+                rx = rx / len * 0.90f;
+                ry = ry / len * 0.90f;
+            }
+            float gx = cx + rx * radius;
+            float gy = cy - ry * radius;
+            float gsz = 3.8f * scale * dpi;
+            PushDisc(gx, gy, gsz * (1.4f + 0.55f * grenPulse), 10, 1.0f, 0.22f, 0.14f, 0.42f * grenPulse);
+            PushDiamond(gx, gy, gsz + 1.0f * dpi, 0.12f, 0.02f, 0.02f, 0.85f);
+            PushDiamond(gx, gy, gsz, 1.0f, 0.45f + 0.45f * grenPulse, 0.16f, 0.98f);
         }
     }
 

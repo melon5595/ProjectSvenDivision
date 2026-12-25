@@ -103,6 +103,12 @@ private:
     std::string draggingId_;
     float dragGrabOffX_ = 0.0f;
     float dragGrabOffY_ = 0.0f;
+    float snapGuideX_ = -1.0f; // >=0 when magnetically snapped horizontally (screen px)
+    float snapGuideY_ = -1.0f; // >=0 when magnetically snapped vertically (screen px)
+    std::string presetToast_;
+    double presetToastUntil_ = -100.0;
+    int editingPresetSlot_ = 0; // 1..4 when renaming a custom preset slot inline
+    std::string editingPresetBuf_;
 
     ActiveSliderDrag sliderDrag_{};
     double resetConfirmUntil_ = -100.0;

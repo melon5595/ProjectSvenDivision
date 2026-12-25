@@ -97,6 +97,27 @@ body {
     background-color: #9EEBFF;
 }
 
+/* Magnetic Alignment Snap Guidelines (shown while dragging any HUD module) */
+.drag-guide-v {
+    position: absolute;
+    top: 0;
+    width: 1px;
+    height: 100%;
+    background-color: rgba(255, 166, 56, 215);
+    pointer-events: none;
+    z-index: 35;
+}
+
+.drag-guide-h {
+    position: absolute;
+    left: 0;
+    width: 100%;
+    height: 1px;
+    background-color: rgba(255, 166, 56, 215);
+    pointer-events: none;
+    z-index: 35;
+}
+
 /* =========================================================================
    Compact Floating Drag Toolbar (Replaces Drawer During Free-Drag Mode)
    ========================================================================= */
@@ -835,6 +856,91 @@ scrollbarvertical sliderbar:hover {
     color: rgba(168, 184, 202, 200);
     background-color: rgba(10, 14, 20, 130);
     border-left: 2.5dp rgba(128, 144, 162, 130);
+}
+
+/* 4-Slot Renameable User Presets */
+.preset-card {
+    display: block;
+    box-sizing: border-box;
+    padding: 7dp 8dp 6dp 8dp;
+    margin-bottom: 6dp;
+    background-color: rgba(12, 17, 25, 168);
+    border: 1dp rgba(255, 255, 255, 28);
+}
+
+.preset-hdr {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 6dp;
+}
+
+.preset-title-grp {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    flex: 1;
+    overflow: hidden;
+}
+
+.preset-idx {
+    display: inline-block;
+    padding: 1dp 5dp;
+    margin-right: 6dp;
+    font-size: 11dp;
+    font-weight: 700;
+    color: #FF9426;
+    background-color: rgba(255, 140, 30, 34);
+    flex-shrink: 0;
+}
+
+.preset-name {
+    font-family: "Microsoft YaHei";
+    font-size: 12.5dp;
+    font-weight: 600;
+    color: #F4F8FC;
+    white-space: nowrap;
+}
+
+.preset-name.empty {
+    color: rgba(142, 158, 178, 195);
+}
+
+.preset-edit-box {
+    flex: 1;
+    padding: 2dp 6dp;
+    margin-right: 5dp;
+    font-family: "Microsoft YaHei";
+    font-size: 12dp;
+    color: #FFFFFF;
+    background-color: rgba(6, 10, 16, 230);
+    border: 1dp #FF9426;
+    white-space: nowrap;
+    overflow: hidden;
+}
+
+.preset-mini-btn {
+    padding: 2dp 7dp;
+    margin-left: 4dp;
+    font-family: "Microsoft YaHei";
+    font-size: 11dp;
+    font-weight: 600;
+    color: #C4D2E2;
+    background-color: rgba(26, 35, 48, 195);
+    border: 1dp rgba(255, 255, 255, 42);
+    flex-shrink: 0;
+}
+
+.preset-mini-btn:hover {
+    color: #FFFFFF;
+    border-color: #FF9426;
+}
+
+.preset-mini-btn.ok {
+    color: #10141A;
+    background-color: #FF9426;
+    border-color: #FFB85C;
 }
 
 /* =========================================================================

@@ -14,6 +14,7 @@
 #include "data/world_tracker.h"
 #include "render/config_menu.h"
 #include "render/ui_host.h"
+#include "render/world_vfx_renderer.h"
 
 #include <cl_entity.h>
 #include <cvardef.h>
@@ -68,6 +69,7 @@ int Hook_HUD_VidInit() {
     ResetUserMsgState();
     ResetTextMsgState();
     UiHost::Instance().OnVidInit();
+    WorldVfxRenderer::Instance().OnVidInit();
     return res;
 }
 
@@ -245,6 +247,13 @@ void Hook_V_CalcRefdef(ref_params_t* pparams) {
         if (cl_entity_t* local = g_engfuncs.GetLocalPlayer()) {
             if (local->curstate.iuser1 != 0) {
                 isSpec = true;
+                state.spectatorMode = local->curstate.iuser1;
+                if (local->curstate.iuser2 >= 1 && local->curstate.iuser2 <= 32) {
+                    state.spectatorTarget = local->curstate.iuser2;
+                }
+            } else if (!isSpec) {
+                state.spectatorMode = 0;
+                state.spectatorTarget = 0;
             }
             if (!isSpec && g_engfuncs.pfnGetPlayerInfo && local->index >= 1 && local->index <= 32) {
                 hud_player_info_t info{};
@@ -329,6 +338,10 @@ void Hook_HUD_TxferPredictionData(entity_state_t* ps, const entity_state_t* pps,
     auto& state = GetHudState();
     if (pps) {
         state.moveType = pps->movetype;
+        if (pps->iuser1 != 0) {
+            state.spectatorMode = pps->iuser1;
+            state.spectatorTarget = (pps->iuser2 >= 1 && pps->iuser2 <= 32) ? pps->iuser2 : 0;
+        }
     }
     if (ppcd) {
         state.onGround = (ppcd->flags & (1 << 9)) != 0; // FL_ONGROUND
@@ -456,6 +469,13 @@ int Hook_HUD_AddEntity(int type, cl_entity_t* ent, const char* modelname) {
     return g_exportfuncs.HUD_AddEntity ? g_exportfuncs.HUD_AddEntity(type, ent, modelname) : 1;
 }
 
+void Hook_HUD_DrawTransparentTriangles() {
+    if (g_exportfuncs.HUD_DrawTransparentTriangles) {
+        g_exportfuncs.HUD_DrawTransparentTriangles();
+    }
+    WorldVfxRenderer::Instance().Render();
+}
+
 void Hook_IN_ActivateMouse() {
     if (ConfigMenu::Instance().IsOpen() || UiHost::Instance().IsTextMenuMouseActive() ||
         ScoreboardTracker::Instance().IsPointerMode()) {
@@ -523,6 +543,7 @@ void Hook_CL_CreateMove(float frametime, usercmd_t* cmd, int active) {
     if (menuOpen && cmd) {
         constexpr int kInAttack = (1 << 0);
         constexpr int kInAttack2 = (1 << 11);
+        GetHudState().attack2Held = false;
         cmd->buttons &= ~(kInAttack | kInAttack2);
         cmd->viewangles[0] = savedAngles[0];
         cmd->viewangles[1] = savedAngles[1];
@@ -535,7 +556,32 @@ void Hook_CL_CreateMove(float frametime, usercmd_t* cmd, int active) {
         constexpr int kInJump = (1 << 1);
         constexpr int kInAttack2 = (1 << 11);
         auto& state = GetHudState();
-        if ((cmd->buttons & (kInAttack | kInAttack2)) != 0) {
+        state.attack2Held = (cmd->buttons & kInAttack2) != 0;
+        // Only record combat fire on LMB (non-heal tools) or RMB strictly for true melee weapons.
+        // RMB on guns is commonly ADS/Zoom/Scope/Silencer and must NOT fake-trigger kill detection!
+        // (Ammo-consuming RMB alt-fires like SPAS-12 / M203 / Gauss already stamp lastFireTime via CurWeapon/AmmoX.)
+        auto hasTokenCI = [](const std::string& hay, const char* needle) {
+            const size_t nlen = std::strlen(needle);
+            if (hay.size() < nlen) return false;
+            for (size_t i = 0; i + nlen <= hay.size(); ++i) {
+                bool ok = true;
+                for (size_t j = 0; j < nlen; ++j) {
+                    if (std::tolower(static_cast<unsigned char>(hay[i + j])) !=
+                        std::tolower(static_cast<unsigned char>(needle[j]))) {
+                        ok = false;
+                        break;
+                    }
+                }
+                if (ok) return true;
+            }
+            return false;
+        };
+        const bool isHealTool = hasTokenCI(state.weaponName, "medkit") ||
+                                hasTokenCI(state.rawWeaponSpriteName, "medkit") ||
+                                hasTokenCI(state.weaponName, "heal");
+        const bool isPureMelee = state.hasActiveWeapon && state.clip < 0 && state.ammoType < 0 && !isHealTool;
+        if (!isHealTool &&
+            ((cmd->buttons & kInAttack) != 0 || (isPureMelee && (cmd->buttons & kInAttack2) != 0))) {
             state.lastFireTime = state.elapsedTime;
         }
         // Optional hand-saver AutoJump (default OFF): strictly clears IN_JUMP while airborne on land
@@ -561,6 +607,7 @@ void Hook_HUD_ChatInputPosition(int* x, int* y) {
 int Hook_HUD_GetStudioModelInterface(int version, r_studio_interface_t** ppinterface, engine_studio_api_t* pstudio) {
     if (pstudio) {
         ScoreboardTracker::Instance().SetEngineStudioApi(pstudio);
+        WorldTracker::Instance().SetEngineStudioApi(pstudio);
     }
     return g_exportfuncs.HUD_GetStudioModelInterface
                ? g_exportfuncs.HUD_GetStudioModelInterface(version, ppinterface, pstudio)
@@ -571,6 +618,7 @@ void Hook_HUD_Shutdown() {
     ConfigMenu::Instance().Close();
     ScoreboardTracker::Instance().Shutdown();
     ShutdownVanillaHudSuppressor();
+    WorldVfxRenderer::Instance().Shutdown();
     UiHost::Instance().Shutdown();
     if (g_exportfuncs.HUD_Shutdown) {
         g_exportfuncs.HUD_Shutdown();
@@ -593,6 +641,7 @@ void InstallClientExportHooks(cl_exportfuncs_t* pExportFunc) {
     pExportFunc->IN_MouseEvent = Hook_IN_MouseEvent;
     pExportFunc->CL_CreateMove = Hook_CL_CreateMove;
     pExportFunc->HUD_AddEntity = Hook_HUD_AddEntity;
+    pExportFunc->HUD_DrawTransparentTriangles = Hook_HUD_DrawTransparentTriangles;
     pExportFunc->HUD_Redraw = Hook_HUD_Redraw;
     pExportFunc->HUD_ChatInputPosition = Hook_HUD_ChatInputPosition;
     pExportFunc->HUD_GetStudioModelInterface = Hook_HUD_GetStudioModelInterface;

@@ -161,7 +161,7 @@ void WeaponSelector::OnWeaponPickup(int id) {
     }
 }
 
-std::string WeaponSelector::ResolveSpritePathByName(const std::string& rawName) const {
+std::string WeaponSelector::ResolveSpritePathByName(const std::string& rawName, const std::string& modelPathHint) const {
     if (rawName.empty()) return {};
     std::string target = rawName;
     size_t slash = target.find_last_of("/\\");
@@ -171,17 +171,92 @@ std::string WeaponSelector::ResolveSpritePathByName(const std::string& rawName) 
     const std::string withWpn = (_strnicmp(target.c_str(), "weapon_", 7) == 0)
                                     ? target
                                     : ("weapon_" + target);
+
+    auto toLow = [](std::string s) {
+        for (char& c : s) {
+            if (c == '\\') c = '/';
+            else c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        }
+        return s;
+    };
+
+    // 1. Exact match against registered WeaponList / CustWeapon records
     for (const auto& kv : records_) {
         const auto& rec = kv.second;
         const bool matchDef = !rec.def.name.empty() &&
                               (_stricmp(rec.def.name.c_str(), target.c_str()) == 0 ||
                                _stricmp(rec.def.name.c_str(), withWpn.c_str()) == 0);
-        const bool matchSpr = !rec.custSpriteName.empty() &&
-                              (_stricmp(rec.custSpriteName.c_str(), target.c_str()) == 0 ||
-                               _stricmp(rec.custSpriteName.c_str(), withWpn.c_str()) == 0);
+        std::string sprBase = rec.custSpriteName;
+        size_t sSl = sprBase.find_last_of("/\\");
+        if (sSl != std::string::npos && sSl + 1 < sprBase.size()) sprBase = sprBase.substr(sSl + 1);
+        const bool matchSpr = !sprBase.empty() &&
+                              (_stricmp(sprBase.c_str(), target.c_str()) == 0 ||
+                               _stricmp(sprBase.c_str(), withWpn.c_str()) == 0);
         if (matchDef || matchSpr) {
             std::string resolved = ResolveSpritePath(rec);
             if (!resolved.empty()) return resolved;
+        }
+    }
+
+    // 2. Smart fuzzy match for third-party / prefixed custom weapons (e.g. w_grease.mdl -> weapon_npw_ins2_greasegun)
+    std::string stem = toLow(target);
+    if (stem.rfind("weapon_", 0) == 0) stem = stem.substr(7);
+    else if (stem.rfind("w_", 0) == 0) stem = stem.substr(2);
+    if (stem.size() >= 2 && !records_.empty()) {
+        std::vector<std::string> dirHints;
+        if (!modelPathHint.empty()) {
+            std::string ml = toLow(modelPathHint);
+            size_t start = 0;
+            while (start < ml.size()) {
+                size_t pos = ml.find('/', start);
+                if (pos == std::string::npos) break;
+                std::string tok = ml.substr(start, pos - start);
+                if (tok.size() >= 2 && tok != "models" && tok != "weapon" && tok != "weapons" && tok != "wpn") {
+                    dirHints.push_back(std::move(tok));
+                }
+                start = pos + 1;
+            }
+        }
+
+        int bestScore = 0;
+        std::string bestResolved;
+        for (const auto& kv : records_) {
+            const auto& rec = kv.second;
+            std::string resolved = ResolveSpritePath(rec);
+            if (resolved.empty()) continue;
+            std::string resLow = toLow(resolved);
+            std::string candBase = resLow;
+            size_t cSl = candBase.find_last_of('/');
+            if (cSl != std::string::npos) candBase = candBase.substr(cSl + 1);
+            if (candBase.rfind("weapon_", 0) == 0) candBase = candBase.substr(7);
+
+            int score = 0;
+            if (candBase == stem) {
+                score = 100;
+            } else if (candBase.size() > stem.size() &&
+                       candBase.compare(candBase.size() - stem.size(), stem.size(), stem) == 0 &&
+                       (candBase[candBase.size() - stem.size() - 1] == '_' || stem.size() >= 4)) {
+                score = 86;
+            } else if (stem.size() >= 4) {
+                size_t p = candBase.find(stem);
+                if (p != std::string::npos) {
+                    const bool boundary = (p == 0 || candBase[p - 1] == '_');
+                    const int extraChars = static_cast<int>(candBase.size() - stem.size());
+                    score = (boundary ? 74 : 64) - (std::min)(16, extraChars);
+                }
+            }
+            if (score >= 55) {
+                for (const auto& dt : dirHints) {
+                    if (resLow.find(dt) != std::string::npos) score += 20;
+                }
+                if (score > bestScore) {
+                    bestScore = score;
+                    bestResolved = resolved;
+                }
+            }
+        }
+        if (bestScore >= 55 && !bestResolved.empty()) {
+            return bestResolved;
         }
     }
     return rawName;

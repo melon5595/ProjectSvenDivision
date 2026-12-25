@@ -3,9 +3,12 @@
 #include "core/plugin.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <filesystem>
+#include <unordered_set>
 #include <vector>
 
 namespace sdiv {
@@ -53,6 +56,189 @@ void WeaponIconCache::Clear(const gl::Api& gl) {
         }
     }
     cache_.clear();
+    modelToSpriteCache_.clear();
+}
+
+void WeaponIconCache::EnsureSpriteIndexBuilt() {
+    if (spriteIndexBuilt_) return;
+    spriteIndexBuilt_ = true;
+
+    const std::string& assetRoot = GetAssetRootDir(); // "<gamedir>/svencoop/svendivision"
+    if (assetRoot.empty()) return;
+
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    fs::path gameDir = fs::path(assetRoot).parent_path().parent_path();
+    if (gameDir.empty()) return;
+
+    // Scan highest-priority custom folders first (addon -> downloads -> base)
+    const fs::path roots[3] = {
+        gameDir / "svencoop_addon" / "sprites",
+        gameDir / "svencoop_downloads" / "sprites",
+        gameDir / "svencoop" / "sprites"
+    };
+
+    auto toLowStr = [](std::string s) {
+        for (char& c : s) {
+            if (c == '\\') c = '/';
+            else c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        }
+        return s;
+    };
+
+    std::unordered_set<std::string> seenKeys;
+    spriteIndex_.reserve(512);
+    for (const fs::path& sprRoot : roots) {
+        if (!fs::exists(sprRoot, ec) || !fs::is_directory(sprRoot, ec)) continue;
+        fs::recursive_directory_iterator it(sprRoot, fs::directory_options::skip_permission_denied, ec);
+        fs::recursive_directory_iterator end;
+        for (; !ec && it != end; it.increment(ec)) {
+            if (!it->is_regular_file(ec)) continue;
+            fs::path p = it->path();
+            std::string ext = toLowStr(p.extension().u8string());
+            if (ext != ".txt") continue;
+
+            fs::path rel = fs::relative(p, sprRoot, ec);
+            if (ec || rel.empty()) continue;
+            std::string relStr = rel.generic_u8string();
+            if (relStr.size() <= 4) continue;
+            relStr.resize(relStr.size() - 4); // strip ".txt"
+
+            std::string lowFull = toLowStr(relStr);
+            if (!seenKeys.insert(lowFull).second) continue;
+
+            std::string base = lowFull;
+            size_t sl = base.find_last_of('/');
+            if (sl != std::string::npos) base = base.substr(sl + 1);
+            // Skip non-weapon top-level system txt files (hud.txt, weapons.txt, etc.)
+            if (sl == std::string::npos && base.rfind("weapon_", 0) != 0) continue;
+            if (base == "hud" || base == "weapons" || base == "camera") continue;
+
+            IndexedSpriteEntry e{};
+            e.relSpriteKey = std::move(relStr);
+            e.lowerFull = std::move(lowFull);
+            e.lowerStem = (base.rfind("weapon_", 0) == 0) ? base.substr(7) : base;
+            spriteIndex_.push_back(std::move(e));
+            if (spriteIndex_.size() >= 6000) break;
+        }
+        if (spriteIndex_.size() >= 6000) break;
+    }
+    DebugLog("Indexed %zu local weapon sprite .txt files for custom Exotic loot silhouettes.\n", spriteIndex_.size());
+}
+
+std::string WeaponIconCache::ResolveByModelPath(const std::string& modelPath, const std::string& fallbackSpriteName) {
+    if (modelPath.empty()) return fallbackSpriteName;
+    auto cached = modelToSpriteCache_.find(modelPath);
+    if (cached != modelToSpriteCache_.end()) {
+        return cached->second.empty() ? fallbackSpriteName : cached->second;
+    }
+
+    EnsureSpriteIndexBuilt();
+    if (spriteIndex_.empty()) {
+        modelToSpriteCache_.emplace(modelPath, std::string());
+        return fallbackSpriteName;
+    }
+
+    auto toLowStr = [](std::string s) {
+        for (char& c : s) {
+            if (c == '\\') c = '/';
+            else c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        }
+        return s;
+    };
+
+    std::string ml = toLowStr(modelPath);
+    size_t lastSl = ml.find_last_of('/');
+    std::string base = (lastSl != std::string::npos) ? ml.substr(lastSl + 1) : ml;
+    size_t dot = base.find_last_of('.');
+    if (dot != std::string::npos) base.resize(dot);
+
+    std::string stem = base;
+    if (stem.rfind("w_", 0) == 0) stem = stem.substr(2);
+    else if (stem.rfind("weapon_", 0) == 0) stem = stem.substr(7);
+
+    // Strip common suffix noise like "_world", "_pickup", "_ground"
+    for (const char* suf : {"_world", "_pickup", "_ground", "_drop"}) {
+        const size_t slen = std::strlen(suf);
+        if (stem.size() > slen + 2 && stem.compare(stem.size() - slen, slen, suf) == 0) {
+            stem.resize(stem.size() - slen);
+        }
+    }
+
+    if (stem.size() < 2) {
+        modelToSpriteCache_.emplace(modelPath, std::string());
+        return fallbackSpriteName;
+    }
+
+    std::string compactStem;
+    for (char c : stem) {
+        if (std::isalnum(static_cast<unsigned char>(c))) compactStem.push_back(c);
+    }
+
+    // Collect informative directory tokens from modelPath (e.g. "nullplay", "ins2", "cso", "cs16", "grease")
+    std::vector<std::string> dirTokens;
+    size_t pos = 0;
+    while (pos < ml.size()) {
+        size_t next = ml.find('/', pos);
+        if (next == std::string::npos) break;
+        std::string tok = ml.substr(pos, next - pos);
+        if (tok.size() >= 2 && tok != "models" && tok != "weapon" && tok != "weapons" &&
+            tok != "wpn" && tok != "world" && tok != "items") {
+            dirTokens.push_back(std::move(tok));
+        }
+        pos = next + 1;
+    }
+
+    int bestScore = 0;
+    std::string bestKey;
+    for (const auto& entry : spriteIndex_) {
+        const std::string& cs = entry.lowerStem;
+        int score = 0;
+        if (cs == stem) {
+            score = 100;
+        } else if (cs.size() > stem.size() &&
+                   cs.compare(cs.size() - stem.size(), stem.size(), stem) == 0 &&
+                   (cs[cs.size() - stem.size() - 1] == '_' || stem.size() >= 4)) {
+            score = 88;
+        } else if (stem.size() >= 4) {
+            size_t f = cs.find(stem);
+            if (f != std::string::npos) {
+                const bool boundary = (f == 0 || cs[f - 1] == '_');
+                const int extra = static_cast<int>(cs.size() - stem.size());
+                score = (boundary ? 76 : 66) - (std::min)(18, extra);
+            }
+        }
+        if (score == 0 && compactStem.size() >= 4 && compactStem != stem) {
+            std::string cCand;
+            for (char c : cs) {
+                if (std::isalnum(static_cast<unsigned char>(c))) cCand.push_back(c);
+            }
+            if (cCand.find(compactStem) != std::string::npos) {
+                const int extra = static_cast<int>(cCand.size() - compactStem.size());
+                score = 68 - (std::min)(18, extra);
+            }
+        }
+        if (score < 55) continue;
+
+        for (const auto& dt : dirTokens) {
+            if (entry.lowerFull.find(dt) != std::string::npos) {
+                score += 28;
+            }
+        }
+        if (score > bestScore) {
+            bestScore = score;
+            bestKey = entry.relSpriteKey;
+        }
+    }
+
+    if (bestScore < 55) bestKey.clear();
+    modelToSpriteCache_.emplace(modelPath, bestKey);
+    if (!bestKey.empty()) {
+        DebugLog("Resolved ground weapon model '%s' -> sprite '%s' (score=%d)\n",
+                 modelPath.c_str(), bestKey.c_str(), bestScore);
+        return bestKey;
+    }
+    return fallbackSpriteName;
 }
 
 const CachedWeaponIcon* WeaponIconCache::GetOrLoad(const gl::Api& gl, const std::string& weaponSpriteName) {

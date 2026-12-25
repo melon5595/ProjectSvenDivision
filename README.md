@@ -23,7 +23,7 @@
 
 ---
 
-## 1. Key Features (Current Version: `v0.9.22`)
+## 1. Key Features (Current Version: `v0.9.23`)
 
 ### 1.1 Universal Client-Side Features (Works on Any Sven Co-op Server)
 
@@ -41,6 +41,12 @@
   - Isolated lightweight RmlUi document (`hud_wpnsel.rml`) with pooled cards & dirty-flag updates; plays authentic Valve/GoldSrc selection sounds (`wpn_hudon` / `wpn_moveselect` / `wpn_select` / `wpn_hudoff`) with in-place detent micro-flash; supports 256 weapon slots, unlimited overlapping slot items, 2–6 column grid layout, and native `.spr` silhouette extraction.
   - **Native Weapon Card** (`sdiv_wpn_card 1`): sleek `282×72dp` card with SHD sweep and staggered `.spr` silhouette settle on switch (automatically shares anchor & defers to server bridge weapon cards when connected to a bridge server).
   - **Pickup Feed**: weapon silhouettes, 1.55s ammo stacking merge, and semantic item color bars.
+- **3D World Tactical VFX (Downed Revive Ring & *Division 2* Loot Pillars)**
+  - **Downed Teammate 3D Revive Ring** (`sdiv_revive_ring 1`): renders a world-space ground ring beneath downed teammates; holding Medkit RMB smoothly fills the 3.0s emerald revive arc with a completion burst.
+  - **3D Volumetric Loot Pillars** (`sdiv_loot_beams 1`): *Division 2* vertical feathered light columns + floating category badges + close-range inspection card with automatic real weapon silhouette extraction (supports both vanilla & unowned third-party/custom weapons via local sprite indexing). Color-coded by tier: **Gold (`HIGH-END`)** = vanilla Sven Co-op weapons, **Coral-Red (`EXOTIC` + SHD Phoenix)** = custom/third-party weapons, **Emerald** = medkits, **Cyan** = armor/HEV, **Silver-White** = ammo (toggleable).
+- **Agent Down & Spectator Tactical Strip + Screen Vignette**
+  - **AGENT DOWN & Spectator Bar** (`sdiv_spec_hud 1`): frosted bottom-center tactical strip featuring a scrolling anti-aliased ECG monitor (`0 BPM`), live downtime counter, death-cause readout, and up to **3 nearest living allies** with squad-colored diamonds and distances when downed; switches to `ISAC // SPECTATOR FEED` with Main-HUD-style segmented barcode armor & orange/emerald health bars when spectating.
+  - **Low-HP / Armor-Shatter Screen Vignette** (`sdiv_vignette 1`): radial crimson pulse at critical health and electric-cyan edge flash on armor break.
 - **Native Grenade / Explosive Warning & Hand-Saver AutoJump**
   - **Explosive Warning** (`sdiv_grenade_warn 1`, default 10m): pure client-side real-time detection of live grenades, deployed satchels, incoming RPG rockets, AR grenades, and spores (filters out unpicked ammo/weapon pickups and your own outgoing rockets); displays 3D diamond markers, pulsing shock rings, exact distance in meters, and off-screen edge arrows.
   - **AutoJump** (`sdiv_autojump 0`, OFF by default): hold Space to jump cleanly on landing; automatically pauses in water, on ladders, in noclip, or while typing/in menus.
@@ -55,10 +61,11 @@
   - **`CTextMenu` & `VoteMenu`**: 2D/3D styles with hold-`Alt` holographic mouse clicking, `plugins.lst` load-order independent compatibility with `CaptionMod`, SHD vote sweep, countdown bar, and choice confirmation highlight.
   - **Crosshair Target Info (Players / NPC / Breakables)**: 4 docking positions (above/left/right of Main HUD or top-left rail) & 2 styles (`Tactical Dossier` / `Mirrored Wing`), synced 3D motion physics, barcode over-armor & real HP/AP readout for players/bots, and 0ms instant zeroing on kill/break.
   - **Notifications / CenterPrint / Map `game_text` (ISAC Banner) / Ecco Credits**: full UTF-8 takeover with position-independent map-name watermark & alternating loop suppression.
-- **Bilingual UI, Open-Source Fonts & In-Game `Home` Free-Drag Customizer**
+- **Bilingual UI, Open-Source Fonts, 4 Custom Profiles & `Home` Free-Drag Customizer**
   - External UTF-8 language packs (`lang/en_US.ini` + `lang/zh_CN.ini`), auto-detected from OS with 0ms live switching.
   - Open-source **Rajdhani (SIL OFL 1.1)** typography + Microsoft YaHei CJK fallback + 64×64 pure-white TGA semantic icon pipeline.
-  - Press **`Home`** (or `sdiv_menu`) for the zero-reflow configuration drawer and live drag-and-drop / scroll-to-scale HUD layout editor.
+  - **4 Renameable Custom Profiles** (`Home → Profiles`, persisted to `presets.ini`): save/load full HUD layouts & settings with inline UTF-8 renaming (`Ctrl+V` supported) or `sdiv_preset_name <1-4> <name>`.
+  - Press **`Home`** (or `sdiv_menu`) for the zero-reflow configuration drawer and live drag-and-drop / scroll-to-scale HUD layout editor (with magnetic snap guidelines).
 
 ### 1.2 Open Server Bridge Protocol (Optional, Auto-Enabled on Compatible Servers)
 

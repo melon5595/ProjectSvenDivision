@@ -67,6 +67,13 @@
     <!-- Bottom-Left (Below Chat): Division 2 Pickup Feed (Weapons / Ammo / Armor / Medkit) -->
     <div id="pickup-slot"></div>
 
+    <!-- Bottom-Center: AGENT DOWN (Dead) & ISAC Spectator Feed Tactical Strip -->
+    <div id="downed-spec-slot"></div>
+
+    <!-- Close-Range & Mid-Range World-Space 3D Division 2 Loot Badges & Weapon Silhouette Card -->
+    <div id="loot-badges-slot"></div>
+    <div id="loot-tag-slot"></div>
+
     <!-- Bottom-Right: Division 2 Squad Roster (2D Teammate Level / Armor / Health / Distance) -->
     <div id="squad-slot"></div>
 

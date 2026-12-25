@@ -65,6 +65,8 @@ private:
 
     GLint locPulseProgress_ = -1;
     GLint locPulseColor_ = -1;
+    GLint locVignetteAlpha_ = -1;
+    GLint locVignetteColor_ = -1;
 
     float smoothSpread_ = 0.0f;
 };

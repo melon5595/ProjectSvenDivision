@@ -5,6 +5,7 @@
 #include <utility>
 #include <vector>
 
+struct engine_studio_api_s;
 struct cl_entity_s;
 typedef struct cl_entity_s cl_entity_t;
 
@@ -86,6 +87,7 @@ struct WorldDamagePop {
 };
 
 struct RadarPlayerBlip {
+    int playerIndex = 0;
     float worldPos[3] = {0.0f, 0.0f, 0.0f};
     bool isRogue = false;
     bool isAlive = true;
@@ -137,11 +139,56 @@ struct TrackedGrenade {
     float danger = 0.0f;      // 0..1 (1 = lethal close range)
 };
 
+enum class LootKind : uint8_t {
+    Weapon = 0,      // High-End Gold-Orange (#FFB828)
+    HeavyWeapon = 1, // Exotic Coral-Red (#FF5034)
+    Medkit = 2,      // Gear-Set Emerald (#30F28A)
+    Armor = 3,       // Tactical Cyan (#3CD8FF)
+    Ammo = 4,        // Superior Purple (#CE64FF)
+};
+
+struct TrackedLootItem {
+    int entIndex = 0;
+    LootKind kind = LootKind::Weapon;
+    std::string displayName;
+    std::string weaponSpriteName; // e.g. "weapon_shotgun" for real silhouette lookup via WeaponIconCache
+    std::string modelPath;        // Full ground model path (e.g. "models/nullplay/weapon/ins2/grease/w_grease.mdl")
+    float worldPos[3] = {0.0f, 0.0f, 0.0f};
+    float floorZ = 0.0f;
+    bool hasFloorZ = false;
+    bool isPreview = false;
+    double lastSeenAt = 0.0;
+    double expireAt = 0.0;
+};
+
+struct NearbyAllyInfo {
+    int playerIndex = 0;
+    std::string name;
+    float distMeters = 0.0f;
+};
+
+struct DownedAgentRing {
+    int playerIndex = 0;
+    bool active = false;
+    bool isPreview = false;
+    float worldPos[3] = {0.0f, 0.0f, 0.0f};
+    float floorZ = 0.0f;
+    bool hasFloorZ = false;
+    double downSince = 0.0;
+    double lastSeenAt = 0.0;
+    double expireAt = 0.0;
+    float reviveProgress = 0.0f; // 0..1 green medical fill ring
+    bool beingRevived = false;
+    bool reviveBurst = false;    // 0.65s emerald completion expand flash
+    double reviveBurstAt = -100.0;
+};
+
 class WorldTracker {
 public:
     static WorldTracker& Instance();
 
     void Reset();
+    void SetEngineStudioApi(engine_studio_api_s* api) { studioApi_ = api; }
     void OnScoreInfo(int clientIndex, int hp, int ap, int team,
                      bool hpHidden, bool apHidden, bool showExtras, double now);
     void OnPlayerDisconnect(int clientIndex);
@@ -151,6 +198,7 @@ public:
                            const std::string& bossPacked, double now);
     void AddWorldDamagePop(const float pos[3], int damage, int flags, double now);
     void AddSampleGrenade(double now);
+    void AddSampleWorldVfx(double now);
     void OnServerMobHp(int entIndex, const float pos[3], int hp, int maxHp, int flags,
                        const std::string& name, double now);
     void OnCreateBlood(const float pos[3], int size, double now);
@@ -174,6 +222,7 @@ public:
     // Exact engine/Renderer.dll World-to-Screen projection via pTriAPI->WorldToScreen
     static bool ProjectWorldToScreen(const float worldPos[3], int viewportWidth, int viewportHeight,
                                      float& outX, float& outY, float& outDistUnits);
+    static bool HasWorldLineOfSight(const float start[3], const float end[3]);
 
     const std::vector<SquadMember>& GetSquad2D() const { return squad2D_; }
     int GetTotalTeammateCount() const { return totalTeammates_; }
@@ -183,6 +232,8 @@ public:
     const std::vector<TrackedGrenade>& GetGrenades() const { return renderGrenades_; }
     const std::vector<RadarPlayerBlip>& GetRadarBlips() const { return radarBlips_; }
     const std::vector<LocalHostileEnt>& GetLocalHostiles() const { return localHostiles_; }
+    const std::vector<TrackedLootItem>& GetLootItems() const { return lootItems_; }
+    const std::vector<DownedAgentRing>& GetDownedRings() const { return downedRings_; }
     const RadarServerState& GetRadarState() const { return radarState_; }
     int GetPlayerTeam(int clientIndex) const {
         return (clientIndex >= 1 && clientIndex <= 32 && scoreSlots_[clientIndex].valid)
@@ -191,11 +242,12 @@ public:
     }
     bool IsEntityMarkedAllyByMobBar(const float pos[3]) const;
     bool IsInConflict() const;
+    bool FindNearestAliveTeammate(std::string& outName, float& outDistMeters) const;
+    std::vector<NearbyAllyInfo> FindNearestAliveTeammates(int maxCount = 3) const;
+    bool GetPlayerVitalsByIndex(int clientIndex, std::string& outName, int& outHp, int& outAp, bool& outDead) const;
 
 private:
     WorldTracker() = default;
-
-    static bool HasWorldLineOfSight(const float start[3], const float end[3]);
 
     struct RawScoreSlot {
         bool valid = false;
@@ -213,6 +265,8 @@ private:
 
     struct LivePlayerPose {
         bool valid = false;
+        bool hasCorpseModel = false;
+        int weaponModelIndex = 0;
         float origin[3] = {0.0f, 0.0f, 0.0f};
         float headZ = 44.0f;
         double lastSeenAt = 0.0;
@@ -247,6 +301,11 @@ private:
     std::vector<RadarPlayerBlip> radarBlips_;
     std::vector<LocalHostileEnt> localHostiles_;
     std::vector<LocalHostileEnt> localAllies_;
+    std::vector<TrackedLootItem> lootItems_;
+    std::vector<DownedAgentRing> downedRings_;
+    DownedAgentRing downedSlots_[33]{};
+    DownedAgentRing previewDownedRing_{};
+    engine_studio_api_s* studioApi_ = nullptr;
     RadarServerState radarState_{};
     int trackedBreakableEnt_ = 0;
     double trackedBreakableSeenAt_ = -100.0;

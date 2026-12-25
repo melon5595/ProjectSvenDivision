@@ -5078,18 +5078,22 @@ body {
 .wgt-card .xp-hairline-base,
 .wgt-card .xp-mult-row,
 .wgt-card .kill-feed,
+.wgt-card .action-feed,
+.wgt-card .summary-card,
 .wgt-card .gear-card {
     width: 100%;
     box-sizing: border-box;
 }
 
-.wgt-card .streak-hero {
+.wgt-card .streak-hero,
+.wgt-card .summary-card {
     width: 100%;
     margin-left: 0dp;
     margin-top: 0dp;
 }
 
-.wgt-card .kill-feed {
+.wgt-card .kill-feed,
+.wgt-card .action-feed {
     margin-top: 0dp;
 }
 
@@ -5594,3 +5598,751 @@ body {
 .rounded { border-radius: 3dp; }
 .rounded-md { border-radius: 6dp; }
 .rounded-full { border-radius: 99dp; }
+
+/* =========================================================================
+   16. Bottom-Center AGENT DOWN (Dead) & ISAC Spectator Tactical Strip
+   ========================================================================= */
+#downed-spec-slot {
+    position: absolute;
+    display: flex;
+    justify-content: center;
+    left: 50%;
+    bottom: 11.5%;
+    width: 600dp;
+    margin-left: -300dp;
+    transform-origin: center bottom;
+    z-index: 25;
+    pointer-events: none;
+}
+
+.ds-wrap {
+    display: flex;
+    flex-direction: column;
+    width: 452dp;
+}
+
+.ds-kicker-bar {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0dp 4dp 5dp 4dp;
+}
+
+.ds-kicker-grp {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+}
+
+.ds-dm {
+    display: inline-block;
+    width: 8dp;
+    height: 8dp;
+    margin-right: 9dp;
+    background-color: #4CE0FF;
+    transform: rotate(45deg);
+}
+
+.ds-wrap.downed .ds-dm {
+    background-color: #FF3E38;
+}
+
+.ds-kicker {
+    font-size: 12.5dp;
+    font-weight: 700;
+    letter-spacing: 2.0dp;
+    color: #6CE4FF;
+    font-effect: shadow(1px 1px rgba(0, 0, 0, 240));
+}
+
+.ds-wrap.downed .ds-kicker {
+    color: #FF5C54;
+}
+
+.ds-timer-tag {
+    font-size: 11.5dp;
+    font-weight: 600;
+    letter-spacing: 1.2dp;
+    color: rgba(255, 162, 152, 220);
+    font-effect: shadow(1px 1px rgba(0, 0, 0, 235));
+}
+
+.ds-mode-pill {
+    display: inline-block;
+    padding: 1.5dp 9dp;
+    font-family: "Microsoft YaHei";
+    font-size: 11dp;
+    font-weight: 700;
+    letter-spacing: 0.6dp;
+    color: #B4F2FF;
+    background-color: rgba(76, 224, 255, 42);
+    border: 1dp rgba(76, 224, 255, 145);
+}
+
+.ds-card {
+    position: relative;
+    display: block;
+    box-sizing: border-box;
+    width: 100%;
+    background-color: rgba(15, 19, 27, 218);
+    border: 0dp;
+    overflow: hidden;
+}
+
+.ds-card.downed {
+    background-color: rgba(16, 17, 24, 224);
+}
+
+.ds-scrim {
+    display: block;
+    position: absolute;
+    left: 0dp;
+    right: 0dp;
+    top: 0dp;
+    bottom: 0dp;
+    background-color: rgba(14, 18, 26, 188);
+    z-index: 1;
+}
+
+.ds-card.downed .ds-scrim {
+    background-color: rgba(16, 17, 24, 196);
+}
+
+/* Clean Rectangular Division 2 Left Accent Bar + Fading Top/Bottom Gradient Frame */
+.ds-edge-left {
+    display: block;
+    position: absolute;
+    left: 0dp;
+    top: 0dp;
+    bottom: 0dp;
+    width: 4dp;
+    background-color: #4CE0FF;
+    z-index: 4;
+}
+
+.ds-card.downed .ds-edge-left {
+    background-color: #FF3E38;
+}
+
+.ds-edge-top {
+    display: block;
+    position: absolute;
+    left: 0dp;
+    right: 0dp;
+    top: 0dp;
+    height: 1.5dp;
+    decorator: horizontal-gradient(rgba(76, 224, 255, 225) rgba(76, 224, 255, 0));
+    z-index: 4;
+}
+
+.ds-card.downed .ds-edge-top {
+    decorator: horizontal-gradient(rgba(255, 62, 56, 235) rgba(255, 62, 56, 0));
+}
+
+.ds-edge-bot {
+    display: block;
+    position: absolute;
+    left: 0dp;
+    right: 0dp;
+    bottom: 0dp;
+    height: 2dp;
+    decorator: horizontal-gradient(rgba(76, 224, 255, 225) rgba(76, 224, 255, 0));
+    z-index: 4;
+}
+
+.ds-card.downed .ds-edge-bot {
+    decorator: horizontal-gradient(rgba(255, 62, 56, 235) rgba(255, 62, 56, 0));
+}
+
+.ds-inner {
+    display: block;
+    box-sizing: border-box;
+    position: relative;
+    z-index: 2;
+    padding: 12dp 18dp 11dp 18dp;
+}
+
+.ds-main-row {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.ds-left-col {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+}
+
+.ds-head-line {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+}
+
+.ds-title {
+    font-family: "Microsoft YaHei";
+    font-size: 21dp;
+    font-weight: 700;
+    line-height: 24dp;
+    color: #FFFFFF;
+    letter-spacing: 0.5dp;
+    font-effect: shadow(1px 2px rgba(0, 0, 0, 240));
+}
+
+.ds-badge-down {
+    display: inline-block;
+    margin-left: 11dp;
+    padding: 2.5dp 9dp;
+    font-size: 11dp;
+    font-weight: 700;
+    letter-spacing: 1.6dp;
+    color: #FF8882;
+    background-color: rgba(255, 62, 56, 46);
+    border: 1dp rgba(255, 76, 68, 128);
+}
+
+.ds-cause-row {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    margin-top: 9dp;
+}
+
+.ds-cause-lbl {
+    font-family: "Microsoft YaHei";
+    font-size: 12.5dp;
+    color: rgba(164, 178, 196, 230);
+    margin-right: 8dp;
+}
+
+.ds-cause-chip {
+    display: inline-block;
+    padding: 2dp 10dp;
+    font-family: "Microsoft YaHei";
+    font-size: 13dp;
+    font-weight: 700;
+    color: #FFD6D2;
+    background-color: rgba(255, 62, 56, 38);
+    border: 1dp rgba(255, 76, 68, 108);
+}
+
+.ds-ecg-col {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    margin-left: 18dp;
+    flex-shrink: 0;
+}
+
+.ds-ecg-box {
+    display: block;
+    position: relative;
+    box-sizing: border-box;
+    width: 140dp;
+    height: 34dp;
+    background-color: rgba(8, 10, 15, 235);
+    border: 1dp rgba(255, 62, 56, 86);
+    overflow: hidden;
+}
+
+.ds-ecg-track {
+    display: flex;
+    flex-direction: row;
+    width: 138dp;
+    height: 32dp;
+    overflow: hidden;
+}
+
+.ds-ecg-img {
+    display: block;
+    height: 32dp;
+    image-color: #FF4A42;
+}
+
+.ds-ecg-bpm {
+    display: block;
+    position: absolute;
+    right: 6dp;
+    top: 2dp;
+    font-size: 10dp;
+    font-weight: 700;
+    letter-spacing: 0.8dp;
+    color: #FF5850;
+    z-index: 3;
+}
+
+.ds-wait-lbl {
+    margin-top: 6dp;
+    font-family: "Microsoft YaHei";
+    font-size: 11.5dp;
+    font-weight: 600;
+    color: #FF948A;
+}
+
+.ds-divider {
+    display: block;
+    width: 100%;
+    height: 1dp;
+    margin-top: 10dp;
+    margin-bottom: 9dp;
+    background-color: rgba(255, 255, 255, 34);
+}
+
+.ds-foot-row {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.ds-ally-grp {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    width: 100%;
+}
+
+.ds-med-plus {
+    display: block;
+    box-sizing: border-box;
+    width: 24dp;
+    height: 24dp;
+    line-height: 22dp;
+    text-align: center;
+    margin-right: 10dp;
+    font-size: 16dp;
+    font-weight: 700;
+    color: #36F28C;
+    background-color: rgba(48, 242, 138, 34);
+    border: 1dp rgba(48, 242, 138, 128);
+    flex-shrink: 0;
+}
+
+.ds-med-plus.warn {
+    color: #FFB44C;
+    background-color: rgba(255, 174, 72, 34);
+    border-color: rgba(255, 174, 72, 128);
+}
+
+.ds-ally-text {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+}
+
+.ds-ally-lbl {
+    font-family: "Microsoft YaHei";
+    font-size: 11dp;
+    color: rgba(154, 170, 188, 225);
+    margin-bottom: 3dp;
+}
+
+.ds-allies-row {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+}
+
+.ds-ally-chip {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    padding: 2dp 8dp;
+    margin-right: 7dp;
+    background-color: rgba(255, 255, 255, 14);
+    border: 1dp rgba(255, 255, 255, 28);
+}
+
+.ds-ally-chip:last-child {
+    margin-right: 0dp;
+}
+
+.ds-ally-dm {
+    display: block;
+    width: 5.5dp;
+    height: 5.5dp;
+    margin-right: 6dp;
+    background-color: #36F28C;
+    transform: rotate(45deg);
+    flex-shrink: 0;
+}
+
+.ds-ally-name {
+    font-family: "Microsoft YaHei";
+    font-size: 12.5dp;
+    font-weight: 700;
+    color: #FFFFFF;
+}
+
+.ds-ally-dist {
+    margin-left: 6dp;
+    font-family: "Rajdhani";
+    font-size: 13.5dp;
+    font-weight: 700;
+    color: #36F28C;
+}
+
+.ds-sub-warn {
+    font-family: "Microsoft YaHei";
+    font-size: 12.5dp;
+    font-weight: 600;
+    color: #FFAE48;
+}
+
+.ds-hints-grp {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    font-family: "Microsoft YaHei";
+    font-size: 11.5dp;
+    color: rgba(168, 184, 202, 230);
+}
+
+.ds-keycap {
+    display: inline-block;
+    padding: 1dp 6dp;
+    margin-right: 5dp;
+    font-size: 11dp;
+    font-weight: 700;
+    color: #FFFFFF;
+    background-color: rgba(255, 255, 255, 28);
+    border: 1dp rgba(255, 255, 255, 58);
+}
+
+.ds-key-sep {
+    margin-left: 8dp;
+    margin-right: 8dp;
+    color: rgba(255, 255, 255, 72);
+}
+
+.ds-spec-kicker {
+    font-family: "Microsoft YaHei";
+    font-size: 11.5dp;
+    color: rgba(154, 170, 188, 225);
+    margin-bottom: 2dp;
+}
+
+/* Spectator Main-HUD Style Vitals Cluster (Segmented Barcode Armor + Orange/Green HP Bar + Telemetry Cells) */
+.ds-sp-vitals {
+    display: flex;
+    flex-direction: column;
+    width: 196dp;
+    margin-left: 16dp;
+    flex-shrink: 0;
+}
+
+.ds-sp-ap-row {
+    display: flex;
+    flex-direction: row;
+    width: 100%;
+    height: 7dp;
+    margin-bottom: 3dp;
+}
+
+.ds-sp-ap-seg {
+    display: block;
+    position: relative;
+    flex: 1;
+    height: 7dp;
+    margin-right: 2dp;
+    background-color: rgba(8, 12, 18, 175);
+    overflow: hidden;
+}
+
+.ds-sp-ap-row.dense .ds-sp-ap-seg {
+    margin-right: 1.4dp;
+}
+
+.ds-sp-ap-row.barcode .ds-sp-ap-seg {
+    margin-right: 1dp;
+}
+
+.ds-sp-ap-seg:last-child {
+    margin-right: 0dp;
+}
+
+.ds-sp-ap-seg.full {
+    background-color: rgba(252, 253, 255, 252);
+}
+
+.ds-sp-ap-seg.full-over {
+    background-color: rgba(58, 186, 255, 252);
+}
+
+.ds-sp-ap-fill {
+    display: block;
+    height: 7dp;
+    background-color: rgba(252, 253, 255, 252);
+}
+
+.ds-sp-ap-fill.over {
+    background-color: rgba(58, 186, 255, 252);
+}
+
+.ds-sp-hp-track {
+    display: block;
+    position: relative;
+    width: 100%;
+    height: 5dp;
+    background-color: rgba(8, 12, 18, 185);
+    overflow: hidden;
+}
+
+.ds-sp-hp-fill {
+    display: block;
+    position: absolute;
+    left: 0;
+    top: 0;
+    height: 5dp;
+    background-color: #FF8C1E;
+}
+
+.ds-sp-hp-fill.low {
+    background-color: #FF3B30;
+}
+
+.ds-sp-hp-over {
+    display: block;
+    position: absolute;
+    top: 0;
+    height: 5dp;
+    background-color: #3EE884;
+}
+
+.ds-sp-nums {
+    display: flex;
+    flex-direction: row;
+    margin-top: 5dp;
+}
+
+.ds-sp-cell {
+    display: flex;
+    flex-direction: row;
+    align-items: baseline;
+    justify-content: space-between;
+    flex: 1;
+    padding: 2.5dp 8dp;
+    background-color: rgba(8, 11, 16, 165);
+    border: 1dp rgba(255, 255, 255, 26);
+}
+
+.ds-sp-cell:first-child {
+    margin-right: 6dp;
+}
+
+.ds-sp-lbl {
+    font-size: 10.5dp;
+    font-weight: 700;
+    letter-spacing: 0.7dp;
+    color: rgba(154, 170, 188, 225);
+}
+
+.ds-sp-hp-val {
+    font-size: 16dp;
+    font-weight: 700;
+    line-height: 17dp;
+    color: #FF9B32;
+}
+
+.ds-sp-hp-val.over {
+    color: #42F08A;
+}
+
+.ds-sp-hp-val.low {
+    color: #FF4840;
+}
+
+.ds-sp-ap-val {
+    font-size: 16dp;
+    font-weight: 700;
+    line-height: 17dp;
+    color: #4CE0FF;
+}
+
+.ds-sp-ap-val.empty {
+    color: rgba(136, 152, 170, 185);
+}
+
+/* =========================================================================
+   17. Modern 3D World-Space Loot Badges & Close-Range Weapon Silhouette Card
+   ========================================================================= */
+#loot-badges-slot,
+#loot-tag-slot {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    z-index: 16;
+}
+
+.loot-badge {
+    position: absolute;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    transform-origin: center center;
+}
+
+.loot-badge-top {
+    display: block;
+    width: 22dp;
+    height: 2dp;
+    margin-bottom: 2.5dp;
+    background-color: rgba(255, 255, 255, 200);
+}
+
+.loot-badge-sq {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 30dp;
+    height: 30dp;
+    box-sizing: border-box;
+    background-color: rgba(255, 178, 28, 218);
+    border: 1.2dp rgba(255, 240, 200, 190);
+}
+
+.loot-badge.heavy .loot-badge-sq {
+    background-color: rgba(255, 68, 48, 224);
+    border-color: rgba(255, 205, 195, 200);
+}
+
+.loot-badge.medkit .loot-badge-sq {
+    background-color: rgba(36, 232, 128, 218);
+    border-color: rgba(205, 255, 228, 200);
+}
+
+.loot-badge.armor .loot-badge-sq {
+    background-color: rgba(46, 196, 255, 218);
+    border-color: rgba(205, 242, 255, 200);
+}
+
+.loot-badge.ammo .loot-badge-sq {
+    width: 25dp;
+    height: 25dp;
+    background-color: rgba(214, 224, 238, 212);
+    border-color: rgba(255, 255, 255, 215);
+}
+
+.loot-badge-ico {
+    display: block;
+    width: 20dp;
+    height: 20dp;
+    image-color: #FFFFFF;
+}
+
+.loot-badge.ammo .loot-badge-ico {
+    width: 16dp;
+    height: 16dp;
+    image-color: #161C24;
+}
+
+.loot-badge-bot {
+    display: block;
+    width: 30dp;
+    height: 3dp;
+    margin-top: 2.5dp;
+    background-color: rgba(255, 255, 255, 230);
+}
+
+.loot-badge.ammo .loot-badge-bot {
+    width: 25dp;
+    height: 2.5dp;
+}
+
+.loot-card {
+    position: absolute;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    padding: 7dp 14dp 7dp 10dp;
+    background-color: rgba(12, 16, 24, 216);
+    border-left: 4dp #FFB820;
+    border-top: 1dp rgba(255, 255, 255, 48);
+    border-bottom: 1.5dp rgba(0, 0, 0, 185);
+    white-space: nowrap;
+}
+
+.loot-card.heavy { border-left-color: #FF4A38; }
+.loot-card.weapon { border-left-color: #FFB820; }
+.loot-card.medkit { border-left-color: #28F588; }
+.loot-card.armor { border-left-color: #38C8FF; }
+.loot-card.ammo { border-left-color: #D8E0EC; }
+
+.loot-icon-wrap {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 28dp;
+    height: 28dp;
+    margin-right: 10dp;
+    padding: 0dp 5dp;
+    background-color: rgba(255, 255, 255, 18);
+    border: 1dp rgba(255, 255, 255, 36);
+}
+
+.loot-wpn-sil {
+    display: block;
+    image-color: #FFFFFF;
+}
+
+.loot-cat-ico {
+    display: block;
+    width: 20dp;
+    height: 20dp;
+    image-color: #FFB820;
+}
+
+.loot-card.heavy .loot-cat-ico { image-color: #FF5A48; }
+.loot-card.medkit .loot-cat-ico { image-color: #2EF28A; }
+.loot-card.armor .loot-cat-ico { image-color: #38D4FF; }
+.loot-card.ammo .loot-cat-ico { image-color: #DCE4F0; }
+
+.loot-meta-col {
+    display: flex;
+    flex-direction: column;
+}
+
+.loot-meta-top {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+}
+
+.loot-tier-pill {
+    display: inline-block;
+    padding: 0.5dp 5.5dp;
+    margin-right: 7dp;
+    font-size: 9.5dp;
+    font-weight: 700;
+    letter-spacing: 0.9dp;
+    color: #10141A;
+    background-color: #FFB820;
+}
+
+.loot-card.heavy .loot-tier-pill { background-color: #FF4A38; color: #FFFFFF; }
+.loot-card.medkit .loot-tier-pill { background-color: #28F588; color: #0C1612; }
+.loot-card.armor .loot-tier-pill { background-color: #38C8FF; color: #0B141C; }
+.loot-card.ammo .loot-tier-pill { background-color: #D8E0EC; color: #141A22; }
+
+.loot-name {
+    font-family: "Rajdhani";
+    font-size: 15.5dp;
+    font-weight: 700;
+    line-height: 17dp;
+    letter-spacing: 0.6dp;
+    color: #FFFFFF;
+    margin-top: 2dp;
+    font-effect: shadow(1px 1px rgba(0, 0, 0, 235));
+}
+
+.loot-dist {
+    font-size: 11dp;
+    font-weight: 600;
+    color: rgba(186, 200, 218, 225);
+}

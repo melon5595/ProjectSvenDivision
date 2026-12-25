@@ -370,6 +370,10 @@ private:
     std::string lastCenterRml_;
     std::string lastTextMenuRml_;
     std::string lastVoteRml_;
+    std::string lastDownedSpecRml_;
+    double localDiedAt_ = -100.0;
+    std::string lastLootBadgesRml_;
+    std::string lastLootTagRml_;
     std::string lastChatRml_;
     std::string lastChatCtxRml_;
     std::string lastScoreboardRml_;

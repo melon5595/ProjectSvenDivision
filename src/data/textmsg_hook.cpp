@@ -301,15 +301,18 @@ int MsgFunc_TextMsg(const char* pszName, int iSize, void* pbuf) {
             }
         }
 
-        // 2. HUD_PRINTNOTIFY (dest == 1) -> Division 2 Top-Left Tactical Notify Stream
-        if (dest == 1 && IsPluginEnabled() && IsNotifyEnabled()) {
+        // 2. HUD_PRINTNOTIFY (dest == 1) -> Pass-through spy for local death cause (AGENT DOWN), then Top-Left Notify Stream
+        if (dest == 1 && IsPluginEnabled()) {
             std::string formatted;
             if (FormatTextMsgBody(bytes, iSize, formatted)) {
-                SystemUiRouter::Instance().AddNotify(formatted, GetHudState().elapsedTime);
-                if (IsDumpHudTextEnabled()) {
-                    Log("[Notify] \"%s\"\n", MakeLogPreview(formatted).c_str());
+                SystemUiRouter::Instance().TryRecordLocalDeathText(formatted, GetHudState().elapsedTime);
+                if (IsNotifyEnabled()) {
+                    SystemUiRouter::Instance().AddNotify(formatted, GetHudState().elapsedTime);
+                    if (IsDumpHudTextEnabled()) {
+                        Log("[Notify] \"%s\"\n", MakeLogPreview(formatted).c_str());
+                    }
+                    return 1;
                 }
-                return 1;
             }
         }
 

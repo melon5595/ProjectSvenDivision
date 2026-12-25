@@ -322,13 +322,14 @@
     <small>点击画布元素所见即所得 · RmlUi 原子化 CSS</small>
   </div>
   <div class="presets">
-    <span>精选模板：</span>
-    <button onclick="loadPreset('skill')">职业技能</button>
-    <button onclick="loadPreset('directives')">突变政令</button>
-    <button onclick="loadPreset('rpg')">RPG 角色卡</button>
-    <button onclick="loadPreset('wpn')">武器装备卡</button>
-    <button onclick="loadPreset('wave')">波次生存</button>
-    <button onclick="loadPreset('banner')">活动横幅</button>
+    <span data-i18n="presets">精选模板：</span>
+    <button onclick="loadPreset('skill')" data-i18n="p_skill">职业技能</button>
+    <button onclick="loadPreset('directives')" data-i18n="p_dir">突变政令</button>
+    <button onclick="loadPreset('rpg')" data-i18n="p_rpg">RPG 角色卡</button>
+    <button onclick="loadPreset('wpn')" data-i18n="p_wpn">武器装备卡</button>
+    <button onclick="loadPreset('wave')" data-i18n="p_wave">波次生存</button>
+    <button onclick="loadPreset('banner')" data-i18n="p_banner">活动横幅</button>
+    <button id="lang-toggle-btn" class="primary" onclick="toggleStudioLang()" style="margin-left:6px;">EN / 中文</button>
   </div>
 </header>
 
@@ -1156,11 +1157,21 @@ function showToast(msg) {
   setTimeout(() => t.classList.remove('show'), 1800);
 }
 function copyCode() {
-  navigator.clipboard.writeText(document.getElementById('code-out').textContent).then(() => showToast('已复制 AngelScript 代码'));
+  navigator.clipboard.writeText(document.getElementById('code-out').textContent).then(() =>
+    showToast(studioLang === 'en' ? 'Copied AngelScript code' : '已复制 AngelScript 代码'));
 }
 function copyAiPrompt() {
   const code = document.getElementById('code-out').textContent;
-  const prompt = [
+  const prompt = (studioLang === 'en' ? [
+    `Using the ProjectSvenDivision Open Bridge specification (see AI_WIDGET_GUIDE.md and SvenDivisionBridge.as),`,
+    `integrate the following HTML/CSS template widget into my Sven Co-op AngelScript plugin and bind real data variables:`,
+    ``,
+    '```angelscript',
+    code,
+    '```',
+    ``,
+    `My plugin logic / requirements:`
+  ] : [
     `请依据 ProjectSvenDivision Open Bridge 规范（参考 AI_WIDGET_GUIDE.md 与 SvenDivisionBridge.as），`,
     `将下面这个 HTML/CSS 模板面板接入我的 Sven Co-op AngelScript 插件，并替换示例数据为真实变量：`,
     ``,
@@ -1169,12 +1180,80 @@ function copyAiPrompt() {
     '```',
     ``,
     `我的插件业务代码/需求如下：`
-  ].join('\n');
-  navigator.clipboard.writeText(prompt).then(() => showToast('已复制 AI 协作提示词'));
+  ]).join('\n');
+  navigator.clipboard.writeText(prompt).then(() =>
+    showToast(studioLang === 'en' ? 'Copied AI collaboration prompt' : '已复制 AI 协作提示词'));
+}
+
+let studioLang = (navigator.language || '').toLowerCase().startsWith('zh') ? 'zh' : 'en';
+const STUDIO_DICT = [
+  ['点击画布元素所见即所得 · RmlUi 原子化 CSS', 'Click Canvas Elements to Edit Live · RmlUi Atomic CSS'],
+  ['精选模板：', 'Presets:'],
+  ['职业技能', 'Class Skill'],
+  ['突变政令', 'Directives'],
+  ['RPG 角色卡', 'RPG Profile'],
+  ['武器装备卡', 'Weapon Card'],
+  ['波次生存', 'Wave Survival'],
+  ['活动横幅', 'Event Banner'],
+  ['可视化属性', 'Visual Inspector'],
+  ['代码 & 变量', 'Code & Vars'],
+  ['选中元素检查器（点画布任意块）', 'Selected Element Inspector (Click Any Block)'],
+  ['一键插入全境组件', 'Insert Division 2 Components'],
+  ['+ 菱形标题', '+ Diamond Header'],
+  ['+ 进度条', '+ Progress Bar'],
+  ['+ 60fps 倒计时', '+ 60fps Timer'],
+  ['+ 双列方格', '+ 2-Col Tiles'],
+  ['+ 彩色胶囊', '+ Color Pills'],
+  ['+ 武器剪影', '+ Weapon Icon'],
+  ['+ 分隔线', '+ Divider'],
+  ['外框容器设置（WDEF）', 'Outer Container (WDEF)'],
+  ['面板 ID（英文）', 'Widget ID (ASCII)'],
+  ['Home 显示名', 'Home Menu Label'],
+  ['容器风格', 'Container Style'],
+  ['主题强调色', 'Accent Color'],
+  ['X%（拖顶条定位）', 'X% (Drag Bar)'],
+  ['Y%（拖顶条定位）', 'Y% (Drag Bar)'],
+  ['宽度 (140~720dp)', 'Width (140~720dp)'],
+  ['停留秒数 (0=常驻)', 'Duration (0=Persist)'],
+  ['2. 16:9 交互画布（单击选中块 · 拖顶条调坐标）', '2. 16:9 Live Canvas (Click Block to Edit · Drag Top Bar)'],
+  ['雷达小地图', 'Radar Minimap'],
+  ['聊天框', 'Chatbox'],
+  ['主战斗 HUD', 'Main Combat HUD'],
+  ['小队栏', 'Squad Roster'],
+  ['3. 自动生成 AngelScript', '3. Auto-Generated AngelScript'],
+  ['复制 AI 提示词', 'Copy AI Prompt'],
+  ['复制 .as', 'Copy .as'],
+  ['导出 .html', 'Export .html']
+];
+function applyStudioLang() {
+  const toEn = (studioLang === 'en');
+  const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  let node;
+  while ((node = walk.nextNode())) {
+    const raw = node.nodeValue;
+    if (!raw || !raw.trim()) continue;
+    const trimmed = raw.trim();
+    for (const [zh, en] of STUDIO_DICT) {
+      if (toEn && trimmed === zh) {
+        node.nodeValue = raw.replace(zh, en);
+        break;
+      } else if (!toEn && trimmed === en) {
+        node.nodeValue = raw.replace(en, zh);
+        break;
+      }
+    }
+  }
+  const btn = document.getElementById('lang-toggle-btn');
+  if (btn) btn.textContent = toEn ? '中文' : 'EN';
+}
+function toggleStudioLang() {
+  studioLang = (studioLang === 'en') ? 'zh' : 'en';
+  applyStudioLang();
 }
 
 function renderAll() { renderLists(); renderHomeSim(); renderPreview(); renderInspector(); renderCode(); }
 loadPreset('skill');
+if (studioLang === 'en') applyStudioLang();
 </script>
 </body>
 </html>

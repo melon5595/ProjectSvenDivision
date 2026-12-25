@@ -30,7 +30,7 @@
                     <div class="shd-brk br"></div>
                     <div class="tile-inner tile-weapon-inner">
                         <div class="mag-gauge">
-                            <div class="mag-gauge-fill" data-class-low="low_ammo" data-style-height="clip_pct + '%'"></div>
+                            <div id="mag-gauge-fill" class="mag-gauge-fill" data-class-low="low_ammo" data-style-height="clip_pct + '%'"></div>
                             <div class="mag-gauge-ticks">
                                 <div class="mtick"></div>
                                 <div class="mtick"></div>

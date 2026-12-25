@@ -52,6 +52,65 @@ void SdlShowCursor(int toggle) {
     }
 }
 
+std::string EscapeMenuRml(const std::string& raw) {
+    std::string out;
+    out.reserve(raw.size());
+    for (char c : raw) {
+        if (c == '&') out += "&amp;";
+        else if (c == '<') out += "&lt;";
+        else if (c == '>') out += "&gt;";
+        else if (c == '"') out += "&quot;";
+        else out.push_back(c);
+    }
+    return out;
+}
+
+void PopLastUtf8Char(std::string& s) {
+    while (!s.empty()) {
+        unsigned char c = static_cast<unsigned char>(s.back());
+        s.pop_back();
+        if ((c & 0xC0) != 0x80) break; // Stopped at UTF-8 lead byte or ASCII
+    }
+}
+
+std::string ReadClipboardUtf8() {
+    std::string out;
+    if (!OpenClipboard(nullptr)) return out;
+    if (HANDLE hData = GetClipboardData(CF_UNICODETEXT)) {
+        if (const wchar_t* wText = static_cast<const wchar_t*>(GlobalLock(hData))) {
+            int len = WideCharToMultiByte(CP_UTF8, 0, wText, -1, nullptr, 0, nullptr, nullptr);
+            if (len > 1) {
+                out.resize(static_cast<size_t>(len - 1));
+                WideCharToMultiByte(CP_UTF8, 0, wText, -1, out.data(), len, nullptr, nullptr);
+            }
+            GlobalUnlock(hData);
+        }
+    }
+    CloseClipboard();
+    return out;
+}
+
+char MapKeynumToPrintableAscii(int keynum, bool shiftDown) {
+    if (keynum >= 'a' && keynum <= 'z') {
+        return shiftDown ? static_cast<char>(keynum - 'a' + 'A') : static_cast<char>(keynum);
+    }
+    if (keynum >= 'A' && keynum <= 'Z') {
+        return shiftDown ? static_cast<char>(keynum) : static_cast<char>(keynum - 'A' + 'a');
+    }
+    if (keynum == ' ') return ' ';
+    if (keynum >= '0' && keynum <= '9') {
+        static constexpr const char* kShiftDigits = ")!@#$%^&*(";
+        return shiftDown ? kShiftDigits[keynum - '0'] : static_cast<char>(keynum);
+    }
+    if (keynum == '-') return shiftDown ? '_' : '-';
+    if (keynum == '_') return '_';
+    if (keynum == '.') return '.';
+    if (keynum == '/') return '/';
+    if (keynum == '+') return '+';
+    if (keynum == '=') return shiftDown ? '+' : '=';
+    return 0;
+}
+
 void SdlDrainRelativeMotion() {
     using Fn = unsigned int(__cdecl*)(int*, int*);
     if (HMODULE sdl = GetModuleHandleA("SDL2.dll")) {
@@ -322,6 +381,8 @@ void ConfigMenu::Close() {
     draggingId_.clear();
     sliderDrag_ = ActiveSliderDrag{};
     resetConfirmUntil_ = -100.0;
+    editingPresetSlot_ = 0;
+    editingPresetBuf_.clear();
     if (context_) {
         for (int b = 0; b < 2; ++b) {
             if (mouseBtnDown_[b]) {
@@ -366,6 +427,56 @@ bool ConfigMenu::HandleKeyEvent(int down, int keynum) {
 
     if (!isOpen_) {
         return false;
+    }
+
+    // Inline Preset Slot Renaming Keyboard Capture (supports ASCII typing, Backspace, Enter, ESC, and Ctrl+V UTF-8 paste!)
+    if (editingPresetSlot_ >= 1 && editingPresetSlot_ <= 4) {
+        if (keynum == K_MOUSE1) { HandleMouseButton(0, down != 0); return true; }
+        if (keynum == K_MOUSE2) { HandleMouseButton(1, down != 0); return true; }
+        if (!down) return true;
+
+        if (keynum == K_ESCAPE) {
+            editingPresetSlot_ = 0;
+            editingPresetBuf_.clear();
+            menuDirty_ = true;
+            return true;
+        }
+        if (keynum == K_ENTER || keynum == K_KP_ENTER) {
+            const int slot = editingPresetSlot_;
+            SetUserPresetName(slot, editingPresetBuf_);
+            editingPresetSlot_ = 0;
+            editingPresetBuf_.clear();
+            presetToast_ = TrStr("preset.renamed", "\xE5\xB7\xB2\xE9\x87\x8D\xE5\x91\xBD\xE5\x90\x8D\xE6\xA7\xBD\xE4\xBD\x8D") +
+                           " #" + std::to_string(slot) + " -> " + GetUserPresetName(slot);
+            presetToastUntil_ = GetHudState().elapsedTime + 2.8;
+            menuDirty_ = true;
+            return true;
+        }
+        if (keynum == K_BACKSPACE) {
+            PopLastUtf8Char(editingPresetBuf_);
+            menuDirty_ = true;
+            return true;
+        }
+        const bool ctrlDown = (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0;
+        const bool shiftDown = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
+        if (ctrlDown && (keynum == 'v' || keynum == 'V')) {
+            std::string clip = ReadClipboardUtf8();
+            for (char c : clip) {
+                if (c == '\r' || c == '\n' || c == '=' || c == '[' || c == ']') continue;
+                if (editingPresetBuf_.size() < 32) editingPresetBuf_.push_back(c);
+            }
+            menuDirty_ = true;
+            return true;
+        }
+        if (!ctrlDown) {
+            if (char ch = MapKeynumToPrintableAscii(keynum, shiftDown)) {
+                if (editingPresetBuf_.size() < 32) {
+                    editingPresetBuf_.push_back(ch);
+                    menuDirty_ = true;
+                }
+            }
+        }
+        return true;
     }
 
     if (keynum == K_ESCAPE) {
@@ -441,6 +552,8 @@ void ConfigMenu::HandleMouseButton(int button, bool down) {
         } else {
             if (!draggingId_.empty()) {
                 draggingId_.clear();
+                snapGuideX_ = -1.0f;
+                snapGuideY_ = -1.0f;
                 menuDirty_ = true;
             }
             if (sliderDrag_.active) {
@@ -705,10 +818,52 @@ void ConfigMenu::HandleAction(const std::string& act, Rml::Element* target, cons
         else if (cmd == "hev") TriggerSampleHevHazard();
         else if (cmd == "dmg") TriggerSampleArmorBreak();
         else if (cmd == "grenade") TriggerSampleGrenade();
+        else if (cmd == "vfx") TriggerSampleWorldVfx();
         else if (cmd == "reset_layout") ResetLayoutCvarsToDefault();
         else if (cmd == "reload") {
             UiHost::Instance().RequestReload();
         }
+        return;
+    }
+
+    if (parts[0] == "preset" && parts.size() >= 2) {
+        const double now = GetHudState().elapsedTime;
+        if (parts[1] == "save" && parts.size() >= 3) {
+            int slot = std::atoi(parts[2].c_str());
+            if (SaveUserPreset(slot)) {
+                presetToast_ = TrStr("preset.saved", "\xE5\xB7\xB2\xE4\xBF\x9D\xE5\xAD\x98\xE5\x88\xB0") + " [" + GetUserPresetName(slot) + "]";
+                presetToastUntil_ = now + 2.6;
+            }
+        } else if (parts[1] == "load" && parts.size() >= 3) {
+            int slot = std::atoi(parts[2].c_str());
+            if (LoadUserPreset(slot)) {
+                presetToast_ = TrStr("preset.loaded", "\xE5\xB7\xB2\xE8\xAF\xBB\xE5\x8F\x96") + " [" + GetUserPresetName(slot) + "]";
+                presetToastUntil_ = now + 2.6;
+            } else {
+                presetToast_ = TrStr("preset.empty", "\xE8\xAF\xA5\xE6\xA7\xBD\xE4\xBD\x8D\xE5\xB0\x9A\xE6\x9C\xAA\xE4\xBF\x9D\xE5\xAD\x98");
+                presetToastUntil_ = now + 2.4;
+            }
+        } else if (parts[1] == "rename" && parts.size() >= 3) {
+            int slot = std::atoi(parts[2].c_str());
+            if (slot >= 1 && slot <= 4) {
+                editingPresetSlot_ = slot;
+                editingPresetBuf_ = HasUserPreset(slot) ? GetUserPresetName(slot) : std::string();
+            }
+        } else if (parts[1] == "rename_ok") {
+            if (editingPresetSlot_ >= 1 && editingPresetSlot_ <= 4) {
+                int slot = editingPresetSlot_;
+                SetUserPresetName(slot, editingPresetBuf_);
+                editingPresetSlot_ = 0;
+                editingPresetBuf_.clear();
+                presetToast_ = TrStr("preset.renamed", "\xE5\xB7\xB2\xE9\x87\x8D\xE5\x91\xBD\xE5\x90\x8D\xE6\xA7\xBD\xE4\xBD\x8D") +
+                               " #" + std::to_string(slot) + " -> " + GetUserPresetName(slot);
+                presetToastUntil_ = now + 2.6;
+            }
+        } else if (parts[1] == "rename_cancel") {
+            editingPresetSlot_ = 0;
+            editingPresetBuf_.clear();
+        }
+        return;
     }
 }
 
@@ -1192,12 +1347,65 @@ void ConfigMenu::UpdateAndSync(int viewportWidth, int viewportHeight, int uiWidt
     if (dragMode_) {
         BuildDragTargets(uiWidth, uiHeight, lastUiDpi_);
 
-        // Active drag update (60fps live CVar write)
+        // Active drag update with magnetic snap alignment guidelines (screen center + sibling box edges)
         if (!draggingId_.empty() && mouseMoved) {
+            snapGuideX_ = -1.0f;
+            snapGuideY_ = -1.0f;
             for (const auto& t : dragTargets_) {
                 if (t.id == draggingId_) {
                     float newLeft = static_cast<float>(mouseX_) - dragGrabOffX_;
                     float newTop = static_cast<float>(mouseY_) - dragGrabOffY_;
+
+                    // Magnetic snap candidates (within 7dp threshold)
+                    const float snapThresh = 7.0f * lastUiDpi_;
+                    float bestDx = snapThresh + 1.0f;
+                    float bestSnapLeft = newLeft;
+                    float bestGuideX = -1.0f;
+                    auto trySnapX = [&](float targetLineX) {
+                        const float dL = std::fabs(newLeft - targetLineX);
+                        if (dL < bestDx) { bestDx = dL; bestSnapLeft = targetLineX; bestGuideX = targetLineX; }
+                        const float dC = std::fabs((newLeft + t.wPx * 0.5f) - targetLineX);
+                        if (dC < bestDx) { bestDx = dC; bestSnapLeft = targetLineX - t.wPx * 0.5f; bestGuideX = targetLineX; }
+                        const float dR = std::fabs((newLeft + t.wPx) - targetLineX);
+                        if (dR < bestDx) { bestDx = dR; bestSnapLeft = targetLineX - t.wPx; bestGuideX = targetLineX; }
+                    };
+
+                    float bestDy = snapThresh + 1.0f;
+                    float bestSnapTop = newTop;
+                    float bestGuideY = -1.0f;
+                    auto trySnapY = [&](float targetLineY) {
+                        const float dT = std::fabs(newTop - targetLineY);
+                        if (dT < bestDy) { bestDy = dT; bestSnapTop = targetLineY; bestGuideY = targetLineY; }
+                        const float dM = std::fabs((newTop + t.hPx * 0.5f) - targetLineY);
+                        if (dM < bestDy) { bestDy = dM; bestSnapTop = targetLineY - t.hPx * 0.5f; bestGuideY = targetLineY; }
+                        const float dB = std::fabs((newTop + t.hPx) - targetLineY);
+                        if (dB < bestDy) { bestDy = dB; bestSnapTop = targetLineY - t.hPx; bestGuideY = targetLineY; }
+                    };
+
+                    // Screen centerlines
+                    trySnapX(static_cast<float>(uiWidth) * 0.5f);
+                    trySnapY(static_cast<float>(uiHeight) * 0.5f);
+
+                    // Sibling box edges & centers
+                    for (const auto& other : dragTargets_) {
+                        if (other.id == t.id) continue;
+                        trySnapX(other.xPx);
+                        trySnapX(other.xPx + other.wPx * 0.5f);
+                        trySnapX(other.xPx + other.wPx);
+                        trySnapY(other.yPx);
+                        trySnapY(other.yPx + other.hPx * 0.5f);
+                        trySnapY(other.yPx + other.hPx);
+                    }
+
+                    if (bestDx <= snapThresh) {
+                        newLeft = bestSnapLeft;
+                        snapGuideX_ = bestGuideX;
+                    }
+                    if (bestDy <= snapThresh) {
+                        newTop = bestSnapTop;
+                        snapGuideY_ = bestGuideY;
+                    }
+
                     float anchorX = newLeft;
                     float anchorY = newTop;
                     if (t.anchorMode == 1) anchorX = newLeft + t.wPx * 0.5f;
@@ -1224,6 +1432,9 @@ void ConfigMenu::UpdateAndSync(int viewportWidth, int viewportHeight, int uiWidt
                     break;
                 }
             }
+        } else if (draggingId_.empty()) {
+            snapGuideX_ = -1.0f;
+            snapGuideY_ = -1.0f;
         }
     }
 
@@ -1268,6 +1479,18 @@ void ConfigMenu::SyncMenuDom(int /*viewportWidth*/, int /*viewportHeight*/, floa
                 rml += scBuf;
                 rml += "</span></div>";
             }
+            if (!draggingId_.empty()) {
+                if (snapGuideX_ >= 0.0f) {
+                    char gxBuf[48];
+                    std::snprintf(gxBuf, sizeof(gxBuf), "<div class=\"drag-guide-v\" style=\"left: %.0fpx;\"></div>", snapGuideX_);
+                    rml += gxBuf;
+                }
+                if (snapGuideY_ >= 0.0f) {
+                    char gyBuf[48];
+                    std::snprintf(gyBuf, sizeof(gyBuf), "<div class=\"drag-guide-h\" style=\"top: %.0fpx;\"></div>", snapGuideY_);
+                    rml += gyBuf;
+                }
+            }
         }
         if (rml != lastDragRml_) {
             dragEl->SetInnerRML(rml);
@@ -1297,8 +1520,8 @@ void ConfigMenu::SyncMenuDom(int /*viewportWidth*/, int /*viewportHeight*/, floa
                       ? ("<div class=\"menu-tab active\" data-act=\"tab:system\">" + TrStr("tab.system", "\xE6\x88\x98\xE5\x9C\xBA\xE7\xB3\xBB\xE7\xBB\x9F") + "</div>")
                       : ("<div class=\"menu-tab\" data-act=\"tab:system\">" + TrStr("tab.system", "\xE6\x88\x98\xE5\x9C\xBA\xE7\xB3\xBB\xE7\xBB\x9F") + "</div>");
         topRml += (activeTab_ == 2)
-                      ? ("<div class=\"menu-tab active\" data-act=\"tab:debug\">" + TrStr("tab.debug", "\xE8\xB0\x83\xE8\xAF\x95\xE9\xA2\x84\xE8\xA7\x88") + "</div>")
-                      : ("<div class=\"menu-tab\" data-act=\"tab:debug\">" + TrStr("tab.debug", "\xE8\xB0\x83\xE8\xAF\x95\xE9\xA2\x84\xE8\xA7\x88") + "</div>");
+                      ? ("<div class=\"menu-tab active\" data-act=\"tab:debug\">" + TrStr("tab.debug", "\xE9\x85\x8D\xE7\xBD\xAE\xE9\xA2\x84\xE8\xA7\x88") + "</div>")
+                      : ("<div class=\"menu-tab\" data-act=\"tab:debug\">" + TrStr("tab.debug", "\xE9\x85\x8D\xE7\xBD\xAE\xE9\xA2\x84\xE8\xA7\x88") + "</div>");
         topRml += (activeTab_ == 3)
                       ? ("<div class=\"menu-tab active\" data-act=\"tab:bridge\">" + TrStr("tab.bridge", "\xE6\x9C\x8D\xE5\x8A\xA1\xE7\xAB\xAF\xE6\xA1\xA5\xE6\x8E\xA5") + "</div>")
                       : ("<div class=\"menu-tab\" data-act=\"tab:bridge\">" + TrStr("tab.bridge", "\xE6\x9C\x8D\xE5\x8A\xA1\xE7\xAB\xAF\xE6\xA1\xA5\xE6\x8E\xA5") + "</div>");
@@ -1350,6 +1573,8 @@ void ConfigMenu::SyncMenuDom(int /*viewportWidth*/, int /*viewportHeight*/, floa
             rml += MakeToggleRow("sdiv_hide_spec", Tr("lbl.hide_spec", "\xE8\xA7\x82\xE6\x88\x98\xE4\xB8\x8E\xE6\xAD\xBB\xE4\xBA\xA1\xE6\x97\xB6\xE8\x87\xAA\xE5\x8A\xA8\xE9\x9A\x90\xE8\x97\x8F"), IsHideSpecEnabled());
             rml += MakeToggleRow("sdiv_blur", Tr("lbl.blur", "\xE8\x83\x8C\xE6\x99\xAF\xE6\xAF\x9B\xE7\x8E\xBB\xE7\x92\x83\xE6\xA8\xA1\xE7\xB3\x8A"), IsBlurEnabled());
             rml += MakeSliderRow("sdiv_glass_alpha", Tr("lbl.glass_alpha", "\xE6\xAF\x9B\xE7\x8E\xBB\xE7\x92\x83\xE4\xB8\x8D\xE9\x80\x8F\xE6\x98\x8E\xE5\xBA\xA6"), GetGlassAlpha(), 0.20f, 0.90f, 0.05f, "%.2f");
+            rml += MakeToggleRow("sdiv_vignette", Tr("lbl.vignette", "\xE4\xBD\x8E\xE8\xA1\x80/\xE7\xA2\x8E\xE7\x94\xB2\xE5\xB1\x8F\xE5\xB9\x95\xE8\xBE\xB9\xE7\xBC\x98\xE6\x9A\x97\xE8\xA7\x92"), IsVignetteEnabled());
+            rml += MakeSliderRow("sdiv_vignette_alpha", Tr("lbl.vignette_alpha", "\xE8\xBE\xB9\xE7\xBC\x98\xE6\x9A\x97\xE8\xA7\x92\xE6\xB5\x93\xE5\xBA\xA6"), GetVignetteAlpha(), 0.15f, 1.00f, 0.05f, "%.2f");
             rml += MakeSliderRow("sdiv_tilt_strength", Tr("lbl.tilt", "3D \xE5\x80\xBE\xE8\xA7\x92\xE5\xBC\xBA\xE5\xBA\xA6"), GetTiltStrength(), 0.0f, 1.8f, 0.1f, "%.1f");
             rml += MakeSliderRow("sdiv_sway_strength", Tr("lbl.sway", "3D \xE6\x83\xAF\xE6\x80\xA7\xE5\xB9\x85\xE5\xBA\xA6"), GetSwayStrength(), 0.0f, 1.8f, 0.1f, "%.1f");
             rml += MakeSliderRow("sdiv_glitch_strength", Tr("lbl.glitch", "\xE5\x8F\x97\xE5\x87\xBB\xE5\xBE\xAE\xE9\xA2\xA4\xE4\xB8\x8E\xE7\xA2\x8E\xE7\x94\xB2\xE5\xBC\xBA\xE5\xBA\xA6"), GetGlitchStrength(), 0.0f, 1.8f, 0.1f, "%.1f");
@@ -1684,32 +1909,13 @@ void ConfigMenu::SyncMenuDom(int /*viewportWidth*/, int /*viewportHeight*/, floa
             rml += MakeSliderRow("sdiv_center_scale", Tr("lbl.center_scale", "\xE5\xB1\x85\xE4\xB8\xAD\xE6\x96\x87\xE6\x9C\xAC\xE7\xBC\xA9\xE6\x94\xBE"), g_engfuncs.pfnGetCvarFloat ? g_engfuncs.pfnGetCvarFloat("sdiv_center_scale") : 1.0f, 0.65f, 1.50f, 0.05f, "%.2fx");
             rml += "</div>";
 
-            // Card 9: 计分板 (Tab / +showscores)
-            rml += "<div class=\"cfg-group\"><div class=\"cfg-group-hdr\">" + TrStr("grp.sb", "\xE8\xAE\xA1\xE5\x88\x86\xE6\x9D\xBF (Tab)") + "</div>";
-            rml += MakeToggleRow("sdiv_scoreboard", Tr("lbl.sb_en", "\xE8\xAE\xA1\xE5\x88\x86\xE6\x9D\xBF\xE6\x8E\xA5\xE7\xAE\xA1"), IsScoreboardEnabled());
-            rml += MakeToggleRow("sdiv_sb_avatar", Tr("lbl.sb_avatar", "\xE6\x98\xBE\xE7\xA4\xBA Steam \xE5\xA4\xB4\xE5\x83\x8F"), IsScoreboardAvatarEnabled());
-            rml += MakeToggleRow("sdiv_sb_vitals", Tr("lbl.sb_vitals", "\xE6\x98\xBE\xE7\xA4\xBA HP / AP \xE5\x88\x97"), IsScoreboardVitalsEnabled());
-            rml += MakeToggleRow("sdiv_sb_loss", Tr("lbl.sb_loss", "\xE6\x98\xBE\xE7\xA4\xBA\xE4\xB8\xA2\xE5\x8C\x85\xE7\x8E\x87 (Loss)"), IsScoreboardLossEnabled());
-            {
-                int sidMode = GetScoreboardSteamIdMode();
-                rml += "<div class=\"cfg-section-title\">" + TrStr("lbl.sb_sid", "\xE5\x86\x85\xE8\x81\x94 SteamID \xE5\x88\x97") + "</div><div class=\"cfg-btn-row\">";
-                const char* sidLabels[3] = {Tr("sb.sid.0", "\xE5\x85\xB3\xE9\x97\xAD"), "STEAM_0:X:Y", "SteamID64"};
-                for (int i = 0; i < 3; ++i) {
-                    rml += (sidMode == i) ? "<div class=\"cfg-chip-btn active\" data-act=\"set:sdiv_sb_steamid:" : "<div class=\"cfg-chip-btn\" data-act=\"set:sdiv_sb_steamid:";
-                    rml += std::to_string(i) + "\">" + std::string(sidLabels[i]) + "</div>";
-                }
-                rml += "</div>";
-            }
-            rml += MakeSliderRow("sdiv_sb_scale", Tr("lbl.sb_scale", "\xE8\xAE\xA1\xE5\x88\x86\xE6\x9D\xBF\xE7\xBC\xA9\xE6\x94\xBE"), GetScoreboardScale(), 0.70f, 1.25f, 0.05f, "%.2fx");
+            // Card 9: 地图文本 (Game_text)
+            rml += "<div class=\"cfg-group\"><div class=\"cfg-group-hdr\">" + TrStr("grp.isac", "\xE5\x9C\xB0\xE5\x9B\xBE\xE6\x96\x87\xE6\x9C\xAC (Game_text)") + "</div>";
+            rml += MakeToggleRow("sdiv_isac", Tr("lbl.isac_en", "\xE5\x9C\xB0\xE5\x9B\xBE\xE6\x96\x87\xE6\x9C\xAC\xE6\x8E\xA5\xE7\xAE\xA1"), IsIsacEnabled());
+            rml += MakeSliderRow("sdiv_isac_scale", Tr("lbl.isac_scale", "\xE5\x9C\xB0\xE5\x9B\xBE\xE6\x96\x87\xE6\x9C\xAC\xE7\xBC\xA9\xE6\x94\xBE"), g_engfuncs.pfnGetCvarFloat ? g_engfuncs.pfnGetCvarFloat("sdiv_isac_scale") : 1.0f, 0.65f, 1.50f, 0.05f, "%.2fx");
             rml += "</div>";
 
-            // Card 10: 投票系统 (VoteMenu)
-            rml += "<div class=\"cfg-group\"><div class=\"cfg-group-hdr\">" + TrStr("grp.vote", "\xE6\x8A\x95\xE7\xA5\xA8\xE7\xB3\xBB\xE7\xBB\x9F (VoteMenu)") + "</div>";
-            rml += MakeToggleRow("sdiv_vote", Tr("lbl.vote_en", "\xE6\x8A\x95\xE7\xA5\xA8\xE5\xBC\xB9\xE7\xAA\x97\xE6\x8E\xA5\xE7\xAE\xA1"), IsVoteEnabled());
-            rml += MakeSliderRow("sdiv_vote_scale", Tr("lbl.vote_scale", "\xE6\x8A\x95\xE7\xA5\xA8\xE5\xBC\xB9\xE7\xAA\x97\xE7\xBC\xA9\xE6\x94\xBE"), g_engfuncs.pfnGetCvarFloat ? g_engfuncs.pfnGetCvarFloat("sdiv_vote_scale") : 1.0f, 0.65f, 1.50f, 0.05f, "%.2fx");
-            rml += "</div>";
-
-            // Card 11: 目标信息显示 (Players/NPC/Breakables)
+            // Card 10: 目标信息显示 (Players/NPC/Breakables)
             rml += "<div class=\"cfg-group\"><div class=\"cfg-group-hdr\">" + TrStr("grp.target", "\xE7\x9B\xAE\xE6\xA0\x87\xE4\xBF\xA1\xE6\x81\xAF\xE6\x98\xBE\xE7\xA4\xBA (Players/NPC/Breakables)") + "</div>";
             {
                 int tmMode = GetTargetInfoMode();
@@ -1758,10 +1964,45 @@ void ConfigMenu::SyncMenuDom(int /*viewportWidth*/, int /*viewportHeight*/, floa
             }
             rml += "</div>";
 
-            // Card 12: 地图文本 (Game_text)
-            rml += "<div class=\"cfg-group\"><div class=\"cfg-group-hdr\">" + TrStr("grp.isac", "\xE5\x9C\xB0\xE5\x9B\xBE\xE6\x96\x87\xE6\x9C\xAC (Game_text)") + "</div>";
-            rml += MakeToggleRow("sdiv_isac", Tr("lbl.isac_en", "\xE5\x9C\xB0\xE5\x9B\xBE\xE6\x96\x87\xE6\x9C\xAC\xE6\x8E\xA5\xE7\xAE\xA1"), IsIsacEnabled());
-            rml += MakeSliderRow("sdiv_isac_scale", Tr("lbl.isac_scale", "\xE5\x9C\xB0\xE5\x9B\xBE\xE6\x96\x87\xE6\x9C\xAC\xE7\xBC\xA9\xE6\x94\xBE"), g_engfuncs.pfnGetCvarFloat ? g_engfuncs.pfnGetCvarFloat("sdiv_isac_scale") : 1.0f, 0.65f, 1.50f, 0.05f, "%.2fx");
+            // Card 11: 投票系统 (VoteMenu)
+            rml += "<div class=\"cfg-group\"><div class=\"cfg-group-hdr\">" + TrStr("grp.vote", "\xE6\x8A\x95\xE7\xA5\xA8\xE7\xB3\xBB\xE7\xBB\x9F (VoteMenu)") + "</div>";
+            rml += MakeToggleRow("sdiv_vote", Tr("lbl.vote_en", "\xE6\x8A\x95\xE7\xA5\xA8\xE5\xBC\xB9\xE7\xAA\x97\xE6\x8E\xA5\xE7\xAE\xA1"), IsVoteEnabled());
+            rml += MakeSliderRow("sdiv_vote_scale", Tr("lbl.vote_scale", "\xE6\x8A\x95\xE7\xA5\xA8\xE5\xBC\xB9\xE7\xAA\x97\xE7\xBC\xA9\xE6\x94\xBE"), g_engfuncs.pfnGetCvarFloat ? g_engfuncs.pfnGetCvarFloat("sdiv_vote_scale") : 1.0f, 0.65f, 1.50f, 0.05f, "%.2fx");
+            rml += "</div>";
+
+            // Card 12: 计分板 (Tab / +showscores)
+            rml += "<div class=\"cfg-group\"><div class=\"cfg-group-hdr\">" + TrStr("grp.sb", "\xE8\xAE\xA1\xE5\x88\x86\xE6\x9D\xBF (Tab)") + "</div>";
+            rml += MakeToggleRow("sdiv_scoreboard", Tr("lbl.sb_en", "\xE8\xAE\xA1\xE5\x88\x86\xE6\x9D\xBF\xE6\x8E\xA5\xE7\xAE\xA1"), IsScoreboardEnabled());
+            rml += MakeToggleRow("sdiv_sb_avatar", Tr("lbl.sb_avatar", "\xE6\x98\xBE\xE7\xA4\xBA Steam \xE5\xA4\xB4\xE5\x83\x8F"), IsScoreboardAvatarEnabled());
+            rml += MakeToggleRow("sdiv_sb_vitals", Tr("lbl.sb_vitals", "\xE6\x98\xBE\xE7\xA4\xBA HP / AP \xE5\x88\x97"), IsScoreboardVitalsEnabled());
+            rml += MakeToggleRow("sdiv_sb_loss", Tr("lbl.sb_loss", "\xE6\x98\xBE\xE7\xA4\xBA\xE4\xB8\xA2\xE5\x8C\x85\xE7\x8E\x87 (Loss)"), IsScoreboardLossEnabled());
+            {
+                int sidMode = GetScoreboardSteamIdMode();
+                rml += "<div class=\"cfg-section-title\">" + TrStr("lbl.sb_sid", "\xE5\x86\x85\xE8\x81\x94 SteamID \xE5\x88\x97") + "</div><div class=\"cfg-btn-row\">";
+                const char* sidLabels[3] = {Tr("sb.sid.0", "\xE5\x85\xB3\xE9\x97\xAD"), "STEAM_0:X:Y", "SteamID64"};
+                for (int i = 0; i < 3; ++i) {
+                    rml += (sidMode == i) ? "<div class=\"cfg-chip-btn active\" data-act=\"set:sdiv_sb_steamid:" : "<div class=\"cfg-chip-btn\" data-act=\"set:sdiv_sb_steamid:";
+                    rml += std::to_string(i) + "\">" + std::string(sidLabels[i]) + "</div>";
+                }
+                rml += "</div>";
+            }
+            rml += MakeSliderRow("sdiv_sb_scale", Tr("lbl.sb_scale", "\xE8\xAE\xA1\xE5\x88\x86\xE6\x9D\xBF\xE7\xBC\xA9\xE6\x94\xBE"), GetScoreboardScale(), 0.70f, 1.25f, 0.05f, "%.2fx");
+            rml += "</div>";
+
+            // Card 12c: 倒地与观战条 (AGENT DOWN / Spectator)
+            rml += "<div class=\"cfg-group\"><div class=\"cfg-group-hdr\">" + TrStr("grp.spec_hud", "\xE5\x80\x92\xE5\x9C\xB0\xE4\xB8\x8E\xE8\xA7\x82\xE6\x88\x98\xE6\x9D\xA1 (AGENT DOWN)") + "</div>";
+            rml += MakeToggleRow("sdiv_spec_hud", Tr("lbl.spec_hud_en", "\xE5\x80\x92\xE5\x9C\xB0\xE5\x8F\x8A\xE8\xA7\x82\xE6\x88\x98\xE6\x88\x98\xE6\x9C\xAF\xE6\x9D\xA1 (AGENT DOWN)"), IsSpecHudEnabled());
+            rml += "</div>";
+
+            // Card 12d: 3D 战场光效 (倒地医疗复活光环 / 掉落物品全境光柱)
+            rml += "<div class=\"cfg-group\"><div class=\"cfg-group-hdr\">" + TrStr("grp.world_vfx", "3D \xE6\x88\x98\xE5\x9C\xBA\xE5\x85\x89\xE6\x95\x88 (\xE5\xA4\x8D\xE6\xB4\xBB\xE5\x85\x89\xE7\x8E\xAF / \xE6\x8E\x89\xE8\x90\xBD\xE5\x85\x89\xE6\x9F\xB1)") + "</div>";
+            rml += MakeToggleRow("sdiv_revive_ring", Tr("lbl.revive_ring", "\xE5\x80\x92\xE5\x9C\xB0\xE9\x98\x9F\xE5\x8F\x8B 3D \xE5\xA4\x8D\xE6\xB4\xBB\xE5\x85\x89\xE7\x8E\xAF (\xE5\x8C\xBB\xE7\x96\x97\xE5\x8C\x85\xE5\xA1\xAB\xE5\x85\x85)"), IsReviveRingEnabled());
+            rml += MakeToggleRow("sdiv_loot_beams", Tr("lbl.loot_beams", "\xE6\x8E\x89\xE8\x90\xBD\xE6\xAD\xA6\xE5\x99\xA8/\xE8\xA1\xA5\xE7\xBB\x99 3D \xE5\x85\x89\xE6\x9F\xB1"), IsLootBeamsEnabled());
+            rml += MakeToggleRow("sdiv_loot_ammo", Tr("lbl.loot_ammo", "\xE6\x98\xBE\xE7\xA4\xBA\xE5\xBC\xB9\xE8\x8D\xAF\xE7\x9B\x92\xE7\x81\xB0\xE7\x99\xBD\xE5\x85\x89\xE6\x9F\xB1"), IsLootAmmoEnabled());
+            rml += MakeToggleRow("sdiv_loot_badge", Tr("lbl.loot_badge", "\xE6\x98\xBE\xE7\xA4\xBA\xE5\x85\x89\xE6\x9F\xB1\xE5\x86\x85\xE6\x82\xAC\xE6\xB5\xAE\xE5\x88\x86\xE7\xB1\xBB\xE5\xBE\xBD\xE6\xA0\x87"), IsLootBadgeEnabled());
+            rml += MakeSliderRow("sdiv_loot_width", Tr("lbl.loot_width", "\xE6\x8E\x89\xE8\x90\xBD\xE5\x85\x89\xE6\x9F\xB1\xE5\xAE\xBD\xE5\xBA\xA6"), GetLootBeamWidth(), 0.65f, 1.60f, 0.05f, "%.2fx");
+            rml += MakeSliderRow("sdiv_loot_range", Tr("lbl.loot_range", "\xE6\x8E\x89\xE8\x90\xBD\xE5\x85\x89\xE6\x9F\xB1\xE5\x8F\xAF\xE8\xA7\x86\xE8\xB7\x9D\xE7\xA6\xBB"), GetLootBeamRangeMeters(), 8.0f, 45.0f, 1.0f, "%.0f m");
+            rml += MakeSliderRow("sdiv_loot_alpha", Tr("lbl.loot_alpha", "\xE6\x8E\x89\xE8\x90\xBD\xE5\x85\x89\xE6\x9F\xB1\xE4\xBA\xAE\xE5\xBA\xA6"), GetLootBeamAlpha(), 0.25f, 1.00f, 0.05f, "%.2f");
             rml += "</div>";
 
             // Card 13: Ecco
@@ -1780,7 +2021,40 @@ void ConfigMenu::SyncMenuDom(int /*viewportWidth*/, int /*viewportHeight*/, floa
             rml += MakeSliderRow("sdiv_overlay_scale", Tr("lbl.overlay_scale", "\xE5\x85\xA8\xE5\xB1\x80\xE6\x80\xBB\xE5\x80\x8D\xE7\x8E\x87"), GetOverlayScale(), 0.70f, 1.40f, 0.05f, "%.2fx");
             rml += "</div>";
         } else if (activeTab_ == 2) {
-            // Tab 2: 调试预览 (100% Pure Native Sven Co-op Previews + Dev Tools & Safe Reset)
+            // Tab 2: 配置预览 (4 Named User Custom Presets + Pure Native Previews + Dev Tools & Safe Reset)
+            rml += "<div class=\"cfg-group\"><div class=\"cfg-group-hdr\">" + TrStr("grp.presets", "\xE8\x87\xAA\xE5\xAE\x9A\xE4\xB9\x89\xE9\x85\x8D\xE7\xBD\xAE\xE6\x96\xB9\xE6\xA1\x88 (presets.ini)") + "</div>";
+            for (int slot = 1; slot <= 4; ++slot) {
+                const bool saved = HasUserPreset(slot);
+                const std::string slotName = GetUserPresetName(slot);
+                const bool isEdit = (editingPresetSlot_ == slot);
+                rml += "<div class=\"preset-card\"><div class=\"preset-hdr\">";
+                if (isEdit) {
+                    rml += "<span class=\"preset-idx\">#" + std::to_string(slot) + "</span>";
+                    rml += "<span class=\"preset-edit-box\">" + EscapeMenuRml(editingPresetBuf_) + "_</span>";
+                    rml += "<div class=\"preset-mini-btn ok\" data-act=\"preset:rename_ok\">" + TrStr("preset.ok", "\xE7\xA1\xAE\xE5\xAE\x9A") + "</div>";
+                    rml += "<div class=\"preset-mini-btn\" data-act=\"preset:rename_cancel\">" + TrStr("preset.cancel", "\xE5\x8F\x96\xE6\xB6\x88") + "</div>";
+                } else {
+                    rml += "<div class=\"preset-title-grp\"><span class=\"preset-idx\">#" + std::to_string(slot) + "</span>";
+                    rml += "<span class=\"preset-name" + std::string(saved ? "" : " empty") + "\">" + EscapeMenuRml(slotName) + "</span></div>";
+                    rml += "<div class=\"preset-mini-btn\" data-act=\"preset:rename:" + std::to_string(slot) + "\">" + TrStr("preset.rename", "\xE6\x94\xB9\xE5\x90\x8D") + "</div>";
+                }
+                rml += "</div><div class=\"cfg-btn-row tight\">";
+                rml += "<div class=\"cfg-chip-btn\" data-act=\"preset:save:" + std::to_string(slot) + "\">" +
+                       (saved ? TrStr("preset.overwrite", "\xE8\xA6\x86\xE7\x9B\x96\xE4\xBF\x9D\xE5\xAD\x98")
+                              : TrStr("preset.save_cur", "\xE4\xBF\x9D\xE5\xAD\x98\xE5\xBD\x93\xE5\x89\x8D")) + "</div>";
+                rml += "<div class=\"cfg-chip-btn" + std::string(saved ? " active" : "") + "\" data-act=\"preset:load:" + std::to_string(slot) + "\">" +
+                       (saved ? TrStr("preset.load_one", "\xE4\xB8\x80\xE9\x94\xAE\xE8\xAF\xBB\xE5\x8F\x96")
+                              : TrStr("preset.unsaved", "\xE6\x9C\xAA\xE4\xBF\x9D\xE5\xAD\x98")) + "</div>";
+                rml += "</div></div>";
+            }
+            if (editingPresetSlot_ >= 1 && editingPresetSlot_ <= 4) {
+                rml += "<div class=\"cfg-section-title\" style=\"color: #FFB84A;\">" +
+                       TrStr("preset.edit_hint", "\xE7\x9B\xB4\xE6\x8E\xA5\xE9\x94\xAE\xE5\x85\xA5\xE6\x88\x96 Ctrl+V \xE7\xB2\x98\xE8\xB4\xB4\xE4\xB8\xAD\xE6\x96\x87\xEF\xBC\x8C" "Enter \xE7\xA1\xAE\xE8\xAE\xA4") + "</div>";
+            } else if (!presetToast_.empty() && GetHudState().elapsedTime < presetToastUntil_) {
+                rml += "<div class=\"cfg-section-title\" style=\"color: #5CE89A;\">" + EscapeMenuRml(presetToast_) + "</div>";
+            }
+            rml += "</div>";
+
             rml += "<div class=\"cfg-group\"><div class=\"cfg-group-hdr\">" + TrStr("grp.dbg_native", "\xE5\x8E\x9F\xE7\x94\x9F\xE7\x95\x8C\xE9\x9D\xA2\xE9\xA2\x84\xE8\xA7\x88") + "</div>";
             rml += "<div class=\"cfg-debug-grid\">";
             rml += "<div class=\"cfg-dbg-btn\" data-act=\"dbg:pickup\">" + TrStr("dbg.pickup", "\xE6\x8B\xBE\xE5\x8F\x96\xE6\x8F\x90\xE7\xA4\xBA") + "</div>";
@@ -1795,6 +2069,7 @@ void ConfigMenu::SyncMenuDom(int /*viewportWidth*/, int /*viewportHeight*/, floa
             rml += "<div class=\"cfg-dbg-btn\" data-act=\"dbg:chat\">" + TrStr("dbg.chat", "\xE8\x81\x8A\xE5\xA4\xA9\xE6\xB6\x88\xE6\x81\xAF") + "</div>";
             rml += "<div class=\"cfg-dbg-btn\" data-act=\"dbg:scoreboard\">" + TrStr("dbg.scoreboard", "\xE8\xAE\xA1\xE5\x88\x86\xE6\x9D\xBF\xE9\xA2\x84\xE8\xA7\x88 (Tab)") + "</div>";
             rml += "<div class=\"cfg-dbg-btn\" data-act=\"dbg:grenade\">" + TrStr("dbg.grenade", "\xE6\x89\x8B\xE9\x9B\xB7\xE9\xA2\x84\xE8\xAD\xA6\xE6\xA8\xA1\xE6\x8B\x9F") + "</div>";
+            rml += "<div class=\"cfg-dbg-btn\" data-act=\"dbg:vfx\">" + TrStr("dbg.vfx", "3D \xE5\x85\x89\xE7\x8E\xAF/\xE6\x8E\x89\xE8\x90\xBD\xE5\x85\x89\xE6\x9F\xB1") + "</div>";
             rml += "</div></div>";
 
             // Full-width utility buttons (.cfg-wide-btn) so long labels never overlap!

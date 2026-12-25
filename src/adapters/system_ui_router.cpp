@@ -121,6 +121,7 @@ void SystemUiRouter::Reset() {
     lastTargetPeakAp_ = 0;
     menu_ = TextMenuState{};
     vote_ = VoteState{};
+    lastLocalDeath_ = LocalDeathInfo{};
     waitingForMore_ = false;
     pendingMenuRaw_.clear();
 }
@@ -199,7 +200,7 @@ void SystemUiRouter::SetCenterPrint(const std::string& text, double now, float d
         std::string clean = TrimCopy(rawLine);
         if (!clean.empty()) {
             lines.push_back(std::move(clean));
-            if (lines.size() >= 4) break;
+            if (lines.size() >= 8) break;
         }
     }
     if (lines.empty()) {
@@ -222,7 +223,7 @@ void SystemUiRouter::SetTargetInfo(const std::string& text, int r, int g, int b,
         std::string clean = TrimCopy(rawLine);
         if (!clean.empty()) {
             lines.push_back(std::move(clean));
-            if (lines.size() >= 5) break;
+            if (lines.size() >= 8) break;
         }
     }
     if (lines.empty()) {
@@ -1179,6 +1180,183 @@ void SystemUiRouter::SetChatTab(int tab) {
 
 void SystemUiRouter::ScrollChat(int deltaLines) {
     chatScroll_ = std::clamp(chatScroll_ + deltaLines, 0, 52);
+}
+
+namespace {
+
+std::string PrettifyDeathCause(const std::string& raw) {
+    std::string s = TrimCopy(raw);
+    if (s.empty() || s == "world" || s == "worldspawn") {
+        return TrStr("death.cause.world", "\xE7\x8E\xAF\xE5\xA2\x83\xE4\xBC\xA4\xE5\xAE\xB3");
+    }
+    std::string low = s;
+    for (char& c : low) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    if (low == "trigger_hurt" || low == "func_hurt") {
+        return TrStr("death.cause.hazard", "\xE8\x87\xB4\xE5\x91\xBD\xE9\x99\xB7\xE9\x98\xB1");
+    }
+    if (low == "drowning" || low == "water") {
+        return TrStr("death.cause.drown", "\xE6\xBA\xBA\xE6\xB0\xB4");
+    }
+    if (low == "fall" || low == "falling") {
+        return TrStr("death.cause.fall", "\xE5\x9D\xA0\xE8\x90\xBD");
+    }
+    if (low == "suicide" || low == "kill") {
+        return TrStr("death.cause.suicide", "\xE8\x87\xAA\xE6\x9D\x80");
+    }
+    if (low == "tracktrain" || low == "func_train" || low == "func_tracktrain" || low == "func_door") {
+        return TrStr("death.cause.crush", "\xE6\x9C\xBA\xE6\xA2\xB0\xE7\xA2\xBE\xE5\x8E\x8B");
+    }
+    if (low.rfind("monster_", 0) == 0) s = s.substr(8);
+    else if (low.rfind("weapon_", 0) == 0) s = s.substr(7);
+    else if (low.rfind("func_", 0) == 0) s = s.substr(5);
+    else if (low.rfind("env_", 0) == 0) s = s.substr(4);
+    else if (low.rfind("proj_", 0) == 0) s = s.substr(5);
+
+    std::string out;
+    out.reserve(s.size());
+    bool capNext = true;
+    for (char c : s) {
+        if (c == '_' || c == '-') {
+            out.push_back(' ');
+            capNext = true;
+        } else {
+            if (capNext && c >= 'a' && c <= 'z') {
+                out.push_back(static_cast<char>(c - 'a' + 'A'));
+            } else {
+                out.push_back(c);
+            }
+            capNext = false;
+        }
+    }
+    if (out.size() > 24) out.resize(24);
+    return out.empty() ? raw : out;
+}
+
+} // namespace
+
+void SystemUiRouter::RecordLocalDeathMsg(int killerIdx, int victimIdx, const std::string& weaponRaw, double now) {
+    if (victimIdx < 1 || victimIdx > 32 || !g_engfuncs.pfnGetPlayerInfo) return;
+    hud_player_info_t vInfo{};
+    g_engfuncs.pfnGetPlayerInfo(victimIdx, &vInfo);
+    if (!vInfo.thisplayer) return;
+
+    std::string killerName;
+    bool isPvp = false;
+    if (killerIdx >= 1 && killerIdx <= 32 && killerIdx != victimIdx) {
+        hud_player_info_t kInfo{};
+        g_engfuncs.pfnGetPlayerInfo(killerIdx, &kInfo);
+        if (kInfo.name && kInfo.name[0]) {
+            killerName = kInfo.name;
+            isPvp = true;
+        }
+    }
+    lastLocalDeath_.valid = true;
+    lastLocalDeath_.killerName = isPvp ? killerName : std::string();
+    lastLocalDeath_.causeLabel = PrettifyDeathCause(weaponRaw);
+    lastLocalDeath_.isSuicide = (killerIdx == victimIdx);
+    lastLocalDeath_.diedAt = now;
+}
+
+void SystemUiRouter::TryRecordLocalDeathText(const std::string& rawText, double now) {
+    std::string line = TrimCopy(rawText);
+    while (!line.empty() && (line.back() == '.' || line.back() == '!' || line.back() == '\n' || line.back() == '\r')) {
+        line.pop_back();
+    }
+    if (line.size() < 6 || !g_engfuncs.pfnGetPlayerInfo) return;
+
+    auto findPlayerByName = [](const std::string& candidate, int& outIdx, bool& outSelf) -> bool {
+        if (candidate.empty()) return false;
+        for (int i = 1; i <= 32; ++i) {
+            hud_player_info_t info{};
+            g_engfuncs.pfnGetPlayerInfo(i, &info);
+            if (info.name && info.name[0] && candidate == info.name) {
+                outIdx = i;
+                outSelf = (info.thisplayer != 0);
+                return true;
+            }
+        }
+        return false;
+    };
+
+    std::string victimStr;
+    std::string killerStr;
+    std::string causeStr;
+    bool isSuicide = false;
+
+    size_t pos = line.find(" was killed by ");
+    if (pos != std::string::npos) {
+        victimStr = TrimCopy(line.substr(0, pos));
+        std::string rest = TrimCopy(line.substr(pos + 15));
+        if (rest.rfind("a ", 0) == 0) rest = rest.substr(2);
+        else if (rest.rfind("an ", 0) == 0) rest = rest.substr(3);
+        size_t wpos = rest.find(" with ");
+        if (wpos != std::string::npos) {
+            killerStr = TrimCopy(rest.substr(0, wpos));
+            causeStr = TrimCopy(rest.substr(wpos + 6));
+        } else {
+            causeStr = rest;
+        }
+    } else if ((pos = line.find(" killed ")) != std::string::npos) {
+        std::string lhs = TrimCopy(line.substr(0, pos));
+        std::string rhs = TrimCopy(line.substr(pos + 8));
+        size_t wpos = rhs.find(" with ");
+        if (wpos != std::string::npos) {
+            victimStr = TrimCopy(rhs.substr(0, wpos));
+            causeStr = TrimCopy(rhs.substr(wpos + 6));
+        } else {
+            victimStr = rhs;
+        }
+        killerStr = lhs;
+    } else if ((pos = line.find(" committed suicide")) != std::string::npos) {
+        victimStr = TrimCopy(line.substr(0, pos));
+        causeStr = "suicide";
+        isSuicide = true;
+    } else if ((pos = line.find(" fell to their death")) != std::string::npos ||
+               (pos = line.find(" fell to a clumsy death")) != std::string::npos) {
+        victimStr = TrimCopy(line.substr(0, pos));
+        causeStr = "fall";
+        isSuicide = true;
+    } else if ((pos = line.find(" drowned")) != std::string::npos) {
+        victimStr = TrimCopy(line.substr(0, pos));
+        causeStr = "drowning";
+        isSuicide = true;
+    } else if ((pos = line.find(" blew up")) != std::string::npos ||
+               (pos = line.find(" died")) != std::string::npos) {
+        victimStr = TrimCopy(line.substr(0, pos));
+        causeStr = "world";
+        isSuicide = true;
+    } else {
+        return;
+    }
+
+    int victimIdx = 0;
+    bool victimSelf = false;
+    if (!findPlayerByName(victimStr, victimIdx, victimSelf) || !victimSelf) {
+        return;
+    }
+
+    int killerIdx = 0;
+    bool killerSelf = false;
+    bool isPvp = false;
+    if (!killerStr.empty() && findPlayerByName(killerStr, killerIdx, killerSelf)) {
+        if (killerIdx == victimIdx) isSuicide = true;
+        else isPvp = true;
+    } else if (!killerStr.empty() && causeStr.empty()) {
+        causeStr = killerStr;
+        killerStr.clear();
+    } else if (!causeStr.empty() && findPlayerByName(causeStr, killerIdx, killerSelf)) {
+        if (killerIdx != victimIdx) {
+            isPvp = true;
+            killerStr = causeStr;
+            causeStr = "PvP";
+        }
+    }
+
+    lastLocalDeath_.valid = true;
+    lastLocalDeath_.killerName = isPvp ? killerStr : std::string();
+    lastLocalDeath_.causeLabel = PrettifyDeathCause(causeStr.empty() ? "world" : causeStr);
+    lastLocalDeath_.isSuicide = isSuicide;
+    lastLocalDeath_.diedAt = now;
 }
 
 } // namespace sdiv

@@ -403,21 +403,27 @@ void UiHost::Shutdown() {
     UnhookChatWheel();
     lastNpWpnSwitchStamp_ = -100.0;
 
-    RestoreCaptionModChatPanel();
-    if (capChatThinkHook_ && g_pMetaHookAPI && g_pMetaHookAPI->UnHook) {
+    // NOTE: Do NOT call RestoreCaptionModChatPanel() during process shutdown!
+    // During HUD_Shutdown / ExitGame, VGUI2 / CaptionMod's CChatDialog VPANEL may already be torn down,
+    // and touching it triggers a hw.dll / vgui2 assert crash (svencoop_assert_*.mdmp).
+    // Only unhook CaptionMod methods if CaptionMod.dll is still resident in memory.
+    const bool captionLoaded = (GetModuleHandleA("CaptionMod.dll") != nullptr);
+    if (capChatThinkHook_ && captionLoaded && g_pMetaHookAPI && g_pMetaHookAPI->UnHook) {
         g_pMetaHookAPI->UnHook(static_cast<hook_t*>(capChatThinkHook_));
-        capChatThinkHook_ = nullptr;
-        g_origCapChatThink = nullptr;
     }
-    if (capChatPaintHook_ && g_pMetaHookAPI && g_pMetaHookAPI->UnHook) {
+    capChatThinkHook_ = nullptr;
+    g_origCapChatThink = nullptr;
+    if (capChatPaintHook_ && captionLoaded && g_pMetaHookAPI && g_pMetaHookAPI->UnHook) {
         g_pMetaHookAPI->UnHook(static_cast<hook_t*>(capChatPaintHook_));
-        capChatPaintHook_ = nullptr;
-        g_origCapChatPaintTraverse = nullptr;
     }
+    capChatPaintHook_ = nullptr;
+    g_origCapChatPaintTraverse = nullptr;
     capChatDialog_ = 0;
     capChatHistory_ = 0;
     capChatInputLine_ = 0;
     capChatClient_ = nullptr;
+    vguiPanel_ = nullptr;
+    vguiInput_ = nullptr;
     capChatTyping_ = false;
     capChatHiddenHistory_ = false;
     capOrigDlg_ = {};
@@ -440,21 +446,24 @@ void UiHost::Shutdown() {
     }
     ownedFontBuffers_.clear();
 
+    const bool hasGlCtx = (wglGetCurrentContext() != nullptr);
     if (renderInterface_) {
-        WeaponIconCache::Instance().Clear(renderInterface_->GetGl());
-        renderInterface_->Shutdown();
+        if (hasGlCtx) {
+            WeaponIconCache::Instance().Clear(renderInterface_->GetGl());
+            renderInterface_->Shutdown();
+        }
         renderInterface_.reset();
     }
     if (tacticalOverlay_) {
-        tacticalOverlay_->Shutdown();
+        if (hasGlCtx) tacticalOverlay_->Shutdown();
         tacticalOverlay_.reset();
     }
     if (worldHudRenderer_) {
-        worldHudRenderer_->Shutdown();
+        if (hasGlCtx) worldHudRenderer_->Shutdown();
         worldHudRenderer_.reset();
     }
     if (minimapRenderer_) {
-        minimapRenderer_->Shutdown();
+        if (hasGlCtx) minimapRenderer_->Shutdown();
         minimapRenderer_.reset();
     }
     fileInterface_.reset();
@@ -492,6 +501,9 @@ void UiHost::OnMapChange() {
     prevVitalsClip_ = -1;
     prevVitalsHealth_ = -1;
     prevVitalsArmor_ = -1;
+    localDiedAt_ = -100.0;
+    lastLootBadgesRml_ = kForceClearSentinel;
+    lastLootTagRml_ = kForceClearSentinel;
     ammoPulseAt_ = -100.0;
     armorBreakFlashAt_ = -100.0;
     hpFlashAt_ = -100.0;
@@ -502,6 +514,7 @@ void UiHost::OnMapChange() {
     lastCenterRml_ = kForceClearSentinel;
     lastTextMenuRml_ = kForceClearSentinel;
     lastVoteRml_ = kForceClearSentinel;
+    lastDownedSpecRml_ = kForceClearSentinel;
     lastChatRml_ = kForceClearSentinel;
     lastChatCtxRml_ = kForceClearSentinel;
     chatVisLines_.clear();
@@ -529,7 +542,7 @@ void UiHost::OnMapChange() {
             "squad-slot", "credits-slot", "boss-slot", "hit-slot", "aux-slot", "widgets-slot",
             "weapon-telemetry-slot", "isac-banner-slot", "xp-slot",
             "center-print-slot", "textmenu-slot", "firemode-slot",
-            "pickup-slot", "scoreboard-slot"
+            "pickup-slot", "downed-spec-slot", "loot-badges-slot", "loot-tag-slot", "scoreboard-slot"
         };
         for (const char* id : kClearIds) {
             if (Rml::Element* el = overlayDoc_->GetElementById(id)) {
@@ -607,7 +620,7 @@ bool UiHost::TryBindMetaRenderer() {
 }
 
 void UiHost::UnbindMetaRenderer() {
-    if (metaRenderer_ && rendererCallbacks_) {
+    if (metaRenderer_ && rendererCallbacks_ && GetModuleHandleA("Renderer.dll") != nullptr) {
         metaRenderer_->UnregisterRenderCallbacks(rendererCallbacks_.get());
     }
     rendererCallbacks_.reset();
@@ -690,6 +703,17 @@ void UiHost::SnapshotCaptionModChatBounds() {
 
 void UiHost::RestoreCaptionModChatPanel() {
     if (!capChatHiddenHistory_ || !vguiPanel_ || capChatDialog_ == 0) {
+        return;
+    }
+    if (!GetModuleHandleA("vgui2.dll") || !GetModuleHandleA("CaptionMod.dll")) {
+        capChatHiddenHistory_ = false;
+        capChatTyping_ = false;
+        capChatDialog_ = 0;
+        capChatHistory_ = 0;
+        capChatInputLine_ = 0;
+        capChatClient_ = nullptr;
+        vguiPanel_ = nullptr;
+        vguiInput_ = nullptr;
         return;
     }
     capChatHiddenHistory_ = false;
@@ -1306,6 +1330,7 @@ void UiHost::UnloadDocuments() {
     lastCenterRml_.clear();
     lastTextMenuRml_.clear();
     lastVoteRml_.clear();
+    lastDownedSpecRml_.clear();
     lastChatRml_.clear();
     lastChatCtxRml_.clear();
     chatVisLines_.clear();
@@ -2577,6 +2602,435 @@ void UiHost::UpdateOverlayDom() {
         }
     }
 
+    // 2g. Bottom-Center AGENT DOWN (Dead) & ISAC Spectator Feed Tactical Strip (Redesigned Wide Layout)
+    if (Rml::Element* dsEl = overlayDoc_->GetElementById("downed-spec-slot")) {
+        SetPropCached(dsEl, "ds.s", "transform", ovScaleStr);
+        std::string rml;
+        const bool sbBlocking = ScoreboardTracker::Instance().IsVisible();
+        const bool showDownedSpec = IsSpecHudEnabled() && hs.inGame && !hs.intermission && !sbBlocking &&
+                                    !ConfigMenu::Instance().IsDragMode();
+        if (showDownedSpec) {
+            if (hs.spectator) {
+                const char* modeLbl = Tr("spec.mode.roam", "\xE8\x87\xAA\xE7\x94\xB1\xE8\xA7\x86\xE8\xA7\x92");
+                if (hs.spectatorMode == 1) modeLbl = Tr("spec.mode.locked", "\xE9\x94\x81\xE5\xAE\x9A\xE8\xBF\xBD\xE8\xB8\xAA");
+                else if (hs.spectatorMode == 2) modeLbl = Tr("spec.mode.chase", "\xE8\x87\xAA\xE7\x94\xB1\xE8\xBF\xBD\xE8\xB8\xAA");
+                else if (hs.spectatorMode == 4) modeLbl = Tr("spec.mode.ineye", "\xE7\xAC\xAC\xE4\xB8\x80\xE4\xBA\xBA\xE7\xA7\xB0");
+                else if (hs.spectatorMode == 5 || hs.spectatorMode == 6) modeLbl = Tr("spec.mode.map", "\xE6\x88\x98\xE6\x9C\xAF\xE4\xBF\xAF\xE7\x9E\xB0");
+
+                std::string obsName;
+                int obsHp = 0, obsAp = 0;
+                bool obsDead = false;
+                const bool hasTarget = WorldTracker::Instance().GetPlayerVitalsByIndex(hs.spectatorTarget, obsName, obsHp, obsAp, obsDead);
+
+                rml += "<div class=\"ds-wrap\"><div class=\"ds-kicker-bar\">";
+                rml += "<div class=\"ds-kicker-grp\"><div class=\"ds-dm\"></div><span class=\"ds-kicker\">ISAC // SPECTATOR FEED</span></div>";
+                rml += "<span class=\"ds-mode-pill\">" + EscapeRml(modeLbl) + "</span></div>";
+                rml += "<div class=\"ds-card\">";
+                if (IsBlurEnabled()) {
+                    rml += "<img class=\"frosted-bg\" src=\"$backdrop_blur\" /><div class=\"ds-scrim\"></div>";
+                }
+                rml += "<div class=\"ds-edge-left\"></div><div class=\"ds-edge-top\"></div><div class=\"ds-edge-bot\"></div><div class=\"ds-inner\">";
+                rml += "<div class=\"ds-main-row\"><div class=\"ds-left-col\">";
+                rml += "<div class=\"ds-spec-kicker\">" +
+                       EscapeRml(hasTarget ? Tr("spec.observing", "\xE6\xAD\xA3\xE5\x9C\xA8\xE8\xA7\x82\xE6\x88\x98\xE7\x89\xB9\xE5\xB7\xA5")
+                                           : Tr("spec.freecam", "\xE8\xA7\x82\xE6\x88\x98\xE6\xA8\xA1\xE5\xBC\x8F")) + "</div>";
+                rml += "<div class=\"ds-title\">" + EscapeRml(hasTarget ? obsName : std::string("FREE CAMERA")) + "</div>";
+                rml += "</div>";
+                if (hasTarget) {
+                    const int baseHp = GetBaseMaxHealth();
+                    const int baseAp = GetBaseMaxArmor();
+                    const bool isDead = (obsDead || obsHp <= 0);
+                    const bool isLowHp = (!isDead && obsHp * 100 <= baseHp * 25);
+                    const bool isOverHp = (!isDead && obsHp > baseHp);
+                    const float curHp = isDead ? 0.0f : static_cast<float>((std::max)(0, obsHp));
+                    const float curAp = isDead ? 0.0f : static_cast<float>((std::max)(0, obsAp));
+
+                    // Main-HUD style segmented armor bar (10 white base + live-elastic cyan barcode bonus bars)
+                    constexpr int kBaseSegs = 10;
+                    constexpr int kMaxBonusSegs = 16;
+                    const float apStep = static_cast<float>(baseAp) / static_cast<float>(kBaseSegs);
+                    const float curOverAp = (std::max)(0.0f, curAp - static_cast<float>(baseAp));
+                    int bonusSegs = 0;
+                    float bonusStep = apStep;
+                    if (curOverAp > 0.01f) {
+                        float exactBars = 0.0f;
+                        const float tier1 = 10.0f * apStep;
+                        const float tier2 = 34.0f * apStep;
+                        if (curOverAp <= tier1) {
+                            exactBars = curOverAp / apStep;
+                        } else if (curOverAp <= tier2) {
+                            exactBars = 10.0f + (curOverAp - tier1) / (4.0f * apStep);
+                        } else {
+                            exactBars = 16.0f;
+                        }
+                        bonusSegs = std::clamp(static_cast<int>(std::lround(exactBars)), 1, kMaxBonusSegs);
+                        bonusStep = curOverAp / static_cast<float>(bonusSegs);
+                    }
+                    const int totalApSegs = kBaseSegs + bonusSegs;
+                    std::string apRowCls = "ds-sp-ap-row";
+                    if (totalApSegs > 18) apRowCls += " barcode";
+                    else if (totalApSegs > 12) apRowCls += " dense";
+
+                    rml += "<div class=\"ds-sp-vitals\">";
+                    rml += "<div class=\"" + apRowCls + "\">";
+                    for (int i = 0; i < totalApSegs; ++i) {
+                        const bool isBonus = (i >= kBaseSegs);
+                        float fillPct = 0.0f;
+                        if (!isDead) {
+                            if (!isBonus) {
+                                const float segStart = static_cast<float>(i) * apStep;
+                                fillPct = std::clamp((curAp - segStart) / apStep, 0.0f, 1.0f) * 100.0f;
+                            } else {
+                                const float segStart = static_cast<float>(i - kBaseSegs) * bonusStep;
+                                fillPct = std::clamp((curOverAp - segStart) / bonusStep, 0.0f, 1.0f) * 100.0f;
+                            }
+                        }
+                        if (fillPct >= 99.5f) {
+                            rml += isBonus ? "<div class=\"ds-sp-ap-seg full-over\"></div>"
+                                           : "<div class=\"ds-sp-ap-seg full\"></div>";
+                        } else if (fillPct <= 0.5f) {
+                            rml += "<div class=\"ds-sp-ap-seg\"></div>";
+                        } else {
+                            char wbuf[20];
+                            std::snprintf(wbuf, sizeof(wbuf), "%.0f%%", fillPct);
+                            rml += "<div class=\"ds-sp-ap-seg\"><div class=\"ds-sp-ap-fill";
+                            if (isBonus) rml += " over";
+                            rml += "\" style=\"width: ";
+                            rml += wbuf;
+                            rml += ";\"></div></div>";
+                        }
+                    }
+                    rml += "</div>";
+
+                    // Main-HUD style orange HP bar + emerald over-health extension (dynamic ceiling max(baseHp, curHp))
+                    rml += "<div class=\"ds-sp-hp-track\">";
+                    if (!isDead) {
+                        if (isOverHp) {
+                            const float basePct = std::clamp(static_cast<float>(baseHp) * 100.0f / curHp, 0.0f, 100.0f);
+                            const float overPct = std::clamp((curHp - static_cast<float>(baseHp)) * 100.0f / curHp, 0.0f, 100.0f);
+                            char bbuf[64], obuf[64];
+                            std::snprintf(bbuf, sizeof(bbuf), "<div class=\"ds-sp-hp-fill\" style=\"width: %.1f%%;\"></div>", basePct);
+                            std::snprintf(obuf, sizeof(obuf), "<div class=\"ds-sp-hp-over\" style=\"left: %.1f%%; width: %.1f%%;\"></div>", basePct, overPct);
+                            rml += bbuf;
+                            rml += obuf;
+                        } else {
+                            const float hpPct = std::clamp(curHp * 100.0f / static_cast<float>(baseHp), 0.0f, 100.0f);
+                            char hbuf[80];
+                            std::snprintf(hbuf, sizeof(hbuf), "<div class=\"ds-sp-hp-fill%s\" style=\"width: %.1f%%;\"></div>",
+                                          isLowHp ? " low" : "", hpPct);
+                            rml += hbuf;
+                        }
+                    }
+                    rml += "</div>";
+
+                    // Numeric HP / AP telemetry cells beneath the bars
+                    const char* hpValCls = (isDead || isLowHp) ? " low" : (isOverHp ? " over" : "");
+                    const char* apValCls = (obsAp <= 0 || isDead) ? " empty" : "";
+                    rml += "<div class=\"ds-sp-nums\">";
+                    rml += "<div class=\"ds-sp-cell\"><span class=\"ds-sp-lbl\">HP</span><span class=\"ds-sp-hp-val";
+                    rml += hpValCls;
+                    rml += "\">" + (isDead ? std::string("DOWN") : std::to_string(obsHp)) + "</span></div>";
+                    rml += "<div class=\"ds-sp-cell\"><span class=\"ds-sp-lbl\">AP</span><span class=\"ds-sp-ap-val";
+                    rml += apValCls;
+                    rml += "\">" + std::to_string(isDead ? 0 : obsAp) + "</span></div>";
+                    rml += "</div></div>";
+                }
+                rml += "</div><div class=\"ds-divider\"></div><div class=\"ds-foot-row\">";
+                rml += "<div class=\"ds-hints-grp\"><span class=\"ds-keycap\">" +
+                       EscapeRml(Tr("ds.key.lr", "\xE5\xB7\xA6/\xE5\x8F\xB3\xE9\x94\xAE")) + "</span><span>" +
+                       EscapeRml(Tr("ds.hint.switch", "\xE5\x88\x87\xE6\x8D\xA2\xE7\x9B\xAE\xE6\xA0\x87")) + "</span></div>";
+                rml += "<div class=\"ds-hints-grp\"><span class=\"ds-keycap\">" +
+                       EscapeRml(Tr("ds.key.space", "\xE7\xA9\xBA\xE6\xA0\xBC")) + "</span><span>" +
+                       EscapeRml(Tr("ds.hint.cam", "\xE5\x88\x87\xE6\x8D\xA2\xE8\xA7\x86\xE8\xA7\x92\xE6\xA8\xA1\xE5\xBC\x8F")) + "</span></div>";
+                rml += "</div></div></div></div>";
+            } else if (hs.health <= 0) {
+                if (localDiedAt_ < 0.0) {
+                    localDiedAt_ = hs.elapsedTime;
+                }
+                const auto& ld = SystemUiRouter::Instance().GetLastLocalDeath();
+                std::string causeText;
+                double refDiedAt = localDiedAt_;
+                if (ld.valid && (hs.elapsedTime - ld.diedAt) < 180.0) {
+                    refDiedAt = ld.diedAt;
+                    if (!ld.killerName.empty()) {
+                        causeText = ld.killerName + " (" + ld.causeLabel + ")";
+                    } else {
+                        causeText = ld.causeLabel;
+                    }
+                }
+                const int downSec = (std::max)(0, static_cast<int>(hs.elapsedTime - refDiedAt));
+                char tmBuf[32];
+                std::snprintf(tmBuf, sizeof(tmBuf), "SIGNAL LOST · %02d:%02d", (downSec / 60) % 60, downSec % 60);
+
+                // Exact UV-cropped seamless scrolling ECG inside 138dp box (ZERO overflow possible!)
+                const int ux = std::clamp(static_cast<int>(std::fmod(hs.elapsedTime * 92.0, 255.0)) + 1, 1, 255);
+                const int w1px = 256 - ux;
+                const int w2px = ux;
+                const float w1dp = 138.0f * (static_cast<float>(w1px) / 256.0f);
+                const float w2dp = 138.0f - w1dp;
+                char ecgImg1[112], ecgImg2[112];
+                std::snprintf(ecgImg1, sizeof(ecgImg1),
+                              "<img class=\"ds-ecg-img\" src=\"../icons/ecg_wave.tga\" rect=\"%d 0 %d 64\" style=\"width: %.1fdp;\" />",
+                              ux, w1px, w1dp);
+                std::snprintf(ecgImg2, sizeof(ecgImg2),
+                              "<img class=\"ds-ecg-img\" src=\"../icons/ecg_wave.tga\" rect=\"0 0 %d 64\" style=\"width: %.1fdp;\" />",
+                              w2px, w2dp);
+
+                auto nearestAllies = WorldTracker::Instance().FindNearestAliveTeammates(3);
+                auto truncUtf8Cols = [](const std::string& src, int maxCols) -> std::string {
+                    std::string out;
+                    int cols = 0;
+                    size_t i = 0;
+                    while (i < src.size()) {
+                        unsigned char c = static_cast<unsigned char>(src[i]);
+                        size_t len = 1;
+                        int w = 1;
+                        if ((c & 0xE0) == 0xC0) { len = 2; w = 1; }
+                        else if ((c & 0xF0) == 0xE0) { len = 3; w = 2; }
+                        else if ((c & 0xF8) == 0xF0) { len = 4; w = 2; }
+                        if (i + len > src.size()) break;
+                        if (cols + w > maxCols) {
+                            out += "..";
+                            break;
+                        }
+                        out.append(src, i, len);
+                        cols += w;
+                        i += len;
+                    }
+                    return out;
+                };
+
+                rml += "<div class=\"ds-wrap downed\"><div class=\"ds-kicker-bar\">";
+                rml += "<div class=\"ds-kicker-grp\"><div class=\"ds-dm\"></div><span class=\"ds-kicker\">ISAC // CRITICAL TRAUMA</span></div>";
+                rml += "<span class=\"ds-timer-tag\">" + std::string(tmBuf) + "</span></div>";
+                rml += "<div class=\"ds-card downed\">";
+                if (IsBlurEnabled()) {
+                    rml += "<img class=\"frosted-bg\" src=\"$backdrop_blur\" /><div class=\"ds-scrim\"></div>";
+                }
+                rml += "<div class=\"ds-edge-left\"></div><div class=\"ds-edge-top\"></div><div class=\"ds-edge-bot\"></div><div class=\"ds-inner\">";
+                rml += "<div class=\"ds-main-row\"><div class=\"ds-left-col\">";
+                rml += "<div class=\"ds-head-line\"><span class=\"ds-title\">" +
+                       EscapeRml(Tr("down.headline", "\xE7\x89\xB9\xE5\xB7\xA5\xE5\xB7\xB2\xE5\x80\x92\xE5\x9C\xB0")) +
+                       "</span><span class=\"ds-badge-down\">AGENT DOWN</span></div>";
+                rml += "<div class=\"ds-cause-row\"><span class=\"ds-cause-lbl\">" +
+                       EscapeRml(Tr("down.killed_by", "\xE5\x87\xBB\xE6\x9D\x80\xE6\x9D\xA5\xE6\xBA\x90")) + "</span><span class=\"ds-cause-chip\">" +
+                       EscapeRml(!causeText.empty() ? causeText : TrStr("down.signal_lost", "\xE7\x94\x9F\xE5\x91\xBD\xE4\xBD\x93\xE5\xBE\x81\xE4\xB8\xAD\xE6\x96\xAD")) +
+                       "</span></div></div>";
+                rml += "<div class=\"ds-ecg-col\"><div class=\"ds-ecg-box\"><div class=\"ds-ecg-track\">";
+                rml += ecgImg1;
+                rml += ecgImg2;
+                rml += "</div><span class=\"ds-ecg-bpm\">0 BPM</span></div>";
+                rml += "<div class=\"ds-wait-lbl\">" + EscapeRml(Tr("down.pill", "\xE7\xAD\x89\xE5\xBE\x85\xE5\x8C\xBB\xE7\x96\x97\xE5\x8C\x85\xE6\x95\x91\xE6\x8F\xB4 / \xE5\xA4\x8D\xE6\xB4\xBB")) + "</div></div>";
+                rml += "</div><div class=\"ds-divider\"></div><div class=\"ds-foot-row\">";
+                if (!nearestAllies.empty()) {
+                    const int maxNameCols = (nearestAllies.size() >= 3) ? 10 : ((nearestAllies.size() == 2) ? 14 : 22);
+                    rml += "<div class=\"ds-ally-grp\"><div class=\"ds-med-plus\">+</div><div class=\"ds-ally-text\">";
+                    rml += "<div class=\"ds-ally-lbl\">" + EscapeRml(Tr("down.nearest_ally", "\xE6\x9C\x80\xE8\xBF\x91\xE5\xAD\x98\xE6\xB4\xBB\xE9\x98\x9F\xE5\x8F\x8B")) + "</div>";
+                    rml += "<div class=\"ds-allies-row\">";
+                    for (const auto& ally : nearestAllies) {
+                        SquadColorRgb sc = WorldTracker::GetSquadColor(ally.playerIndex, GetAllyGlowColorMode());
+                        char distBuf[24];
+                        std::snprintf(distBuf, sizeof(distBuf), "%dm", static_cast<int>(std::lround(ally.distMeters)));
+                        rml += "<div class=\"ds-ally-chip\"><div class=\"ds-ally-dm\" style=\"background-color: ";
+                        rml += sc.hex;
+                        rml += ";\"></div><span class=\"ds-ally-name\">" +
+                               EscapeRml(truncUtf8Cols(ally.name, maxNameCols)) +
+                               "</span><span class=\"ds-ally-dist\">" + distBuf + "</span></div>";
+                    }
+                    rml += "</div></div></div>";
+                } else {
+                    rml += "<div class=\"ds-ally-grp\"><div class=\"ds-med-plus warn\">!</div><span class=\"ds-sub-warn\">" +
+                           EscapeRml(Tr("down.no_ally", "\xE9\x99\x84\xE8\xBF\x91\xE6\x9A\x82\xE6\x97\xA0\xE5\x8F\xAF\xE8\xBE\xBE\xE5\xAD\x98\xE6\xB4\xBB\xE9\x98\x9F\xE5\x8F\x8B")) +
+                           "</span></div>";
+                }
+                rml += "</div></div></div></div>";
+            } else {
+                localDiedAt_ = -100.0;
+            }
+        } else if (hs.health > 0) {
+            localDiedAt_ = -100.0;
+        }
+        if (rml != lastDownedSpecRml_) {
+            dsEl->SetInnerRML(rml);
+            lastDownedSpecRml_ = std::move(rml);
+        }
+    }
+
+    // 2h. Modern High-Res 3D-Projected Loot Pillar Badges + Close-Range Weapon Silhouette Card!
+    {
+        const bool showLootUi = IsLootBeamsEnabled() && IsLootBadgeEnabled() && hs.inGame && !hs.hideCombatHud &&
+                                !hs.intermission && !ScoreboardTracker::Instance().IsVisible() &&
+                                !ConfigMenu::Instance().IsOpen();
+        const int vpW = (std::max)(640, hs.screenWidth);
+        const int vpH = (std::max)(480, hs.screenHeight);
+        const float vpWf = static_cast<float>(vpW);
+        const float vpHf = static_cast<float>(vpH);
+        const float uiH = context_ ? static_cast<float>((std::max)(480, context_->GetDimensions().y)) : vpHf;
+
+        auto lootKindMeta = [](LootKind k, const char*& cls, const char*& tier, const char*& ico) {
+            if (k == LootKind::HeavyWeapon) { cls = "heavy"; tier = "EXOTIC"; ico = "../icons/icon_shd_phoenix.tga"; }
+            else if (k == LootKind::Medkit) { cls = "medkit"; tier = "MEDKIT"; ico = "../icons/icon_medkit.tga"; }
+            else if (k == LootKind::Armor) { cls = "armor"; tier = "ARMOR"; ico = "../icons/icon_armor.tga"; }
+            else if (k == LootKind::Ammo) { cls = "ammo"; tier = "AMMO"; ico = "../icons/icon_ammo.tga"; }
+            else { cls = "weapon"; tier = "HIGH-END"; ico = "../icons/icon_weapon.tga"; }
+        };
+
+        const TrackedLootItem* inspectItem = nullptr;
+        float inspectSx = 0.0f, inspectSy = 0.0f, inspectDistM = 0.0f;
+
+        if (Rml::Element* lbEl = overlayDoc_->GetElementById("loot-badges-slot")) {
+            std::string bRml;
+            if (showLootUi) {
+                const auto& loot = WorldTracker::Instance().GetLootItems();
+                const float maxRangeM = (std::min)(GetLootBeamRangeMeters(), 32.0f);
+
+                struct BadgeCand {
+                    const TrackedLootItem* item;
+                    float distM;
+                    float sx, sy;
+                    float dot;
+                };
+                std::vector<BadgeCand> cands;
+                cands.reserve(loot.size());
+
+                float bestInspectScore = 1e9f;
+                for (const auto& item : loot) {
+                    if (!item.isPreview && item.kind == LootKind::Ammo && !IsLootAmmoEnabled()) continue;
+                    const float bob = std::sin(static_cast<float>(hs.elapsedTime) * 2.2f + static_cast<float>(item.entIndex) * 1.1f) * 1.6f;
+                    const float anchorZ = item.floorZ + ((item.kind == LootKind::Ammo) ? 26.0f : 38.0f) + bob;
+                    float dx = item.worldPos[0] - hs.viewOrg[0];
+                    float dy = item.worldPos[1] - hs.viewOrg[1];
+                    float dz = anchorZ - hs.viewOrg[2];
+                    float dist = std::sqrt(dx * dx + dy * dy + dz * dz);
+                    float distM = dist / 39.37f;
+                    if (distM < 0.55f || distM > maxRangeM) continue;
+
+                    float dot = (dx * hs.viewForward[0] + dy * hs.viewForward[1] + dz * hs.viewForward[2]) / dist;
+                    if (dot < 0.35f) continue;
+
+                    float anchor[3] = {item.worldPos[0], item.worldPos[1], anchorZ};
+                    float sx = 0.0f, sy = 0.0f, dU = 0.0f;
+                    if (!WorldTracker::ProjectWorldToScreen(anchor, vpW, vpH, sx, sy, dU)) continue;
+                    if (!item.isPreview && !WorldTracker::HasWorldLineOfSight(hs.viewOrg, anchor)) continue;
+
+                    cands.push_back({&item, distM, sx, sy, dot});
+
+                    if (distM <= 4.6f && dot >= 0.78f) {
+                        float score = (1.0f - dot) * 40.0f + distM * 0.45f;
+                        if (score < bestInspectScore) {
+                            bestInspectScore = score;
+                            inspectItem = &item;
+                            inspectSx = sx;
+                            inspectSy = sy;
+                            inspectDistM = distM;
+                        }
+                    }
+                }
+
+                if (cands.size() > 10) {
+                    std::nth_element(cands.begin(), cands.begin() + 10, cands.end(),
+                                     [](const BadgeCand& a, const BadgeCand& b) { return a.distM < b.distM; });
+                    cands.resize(10);
+                }
+
+                for (const auto& c : cands) {
+                    // When the close inspection card is active for this item, keep badge subtle or fade it cleanly
+                    float badgeAlpha = std::clamp((maxRangeM - c.distM) / (std::max)(2.0f, maxRangeM * 0.25f), 0.0f, 1.0f);
+                    if (c.item == inspectItem) {
+                        badgeAlpha *= std::clamp((c.distM - 2.4f) / 1.8f, 0.25f, 1.0f);
+                    }
+                    if (badgeAlpha <= 0.04f) continue;
+
+                    const char *cls, *tier, *ico;
+                    lootKindMeta(c.item->kind, cls, tier, ico);
+                    const float sc = std::clamp(5.2f / (c.distM + 2.8f), 0.56f, 1.12f);
+                    const float uiX = (c.sx / vpWf) * uiW - 15.0f * dpR;
+                    const float uiY = (c.sy / vpHf) * uiH - 18.0f * dpR;
+
+                    char sty[96];
+                    std::snprintf(sty, sizeof(sty), "left: %.0fpx; top: %.0fpx; opacity: %.2f; transform: scale(%.2f);",
+                                  uiX, uiY, badgeAlpha * 0.94f, sc);
+                    bRml += "<div class=\"loot-badge " + std::string(cls) + "\" style=\"" + std::string(sty) + "\">";
+                    bRml += "<div class=\"loot-badge-top\"></div><div class=\"loot-badge-sq\">";
+                    bRml += "<img class=\"loot-badge-ico\" src=\"" + std::string(ico) + "\" />";
+                    bRml += "</div><div class=\"loot-badge-bot\"></div></div>";
+                }
+            }
+            if (bRml != lastLootBadgesRml_) {
+                lbEl->SetInnerRML(bRml);
+                lastLootBadgesRml_ = std::move(bRml);
+            }
+        }
+
+        if (Rml::Element* ltEl = overlayDoc_->GetElementById("loot-tag-slot")) {
+            std::string rml;
+            if (showLootUi && inspectItem) {
+                const char *cls, *tier, *ico;
+                lootKindMeta(inspectItem->kind, cls, tier, ico);
+
+                const float uiX = (inspectSx / vpWf) * uiW + 22.0f * dpR;
+                const float uiY = (inspectSy / vpHf) * uiH - 18.0f * dpR;
+                const float alpha = std::clamp((4.6f - inspectDistM) / 1.0f, 0.0f, 1.0f);
+                char posSty[96], distBuf[16];
+                std::snprintf(posSty, sizeof(posSty), "left: %.0fpx; top: %.0fpx; opacity: %.2f;", uiX, uiY, alpha);
+                std::snprintf(distBuf, sizeof(distBuf), "%.1fm", inspectDistM);
+
+                // Resolve authentic native & third-party weapon silhouette via WeaponIconCache ($wpn_icon:) for ground weapons!
+                std::string iconHtml;
+                if ((!inspectItem->weaponSpriteName.empty() || !inspectItem->modelPath.empty()) &&
+                    renderInterface_ && renderInterface_->IsReady()) {
+                    const CachedWeaponIcon* wIcon = nullptr;
+                    std::string finalSpr;
+
+                    // Stage 1: Exact / fuzzy lookup in server-registered WeaponList / CustWeapon records
+                    std::string resolvedSpr = WeaponSelector::Instance().ResolveSpritePathByName(
+                        inspectItem->weaponSpriteName, inspectItem->modelPath);
+                    if (resolvedSpr.empty()) resolvedSpr = inspectItem->weaponSpriteName;
+                    if (!resolvedSpr.empty()) {
+                        wIcon = WeaponIconCache::Instance().GetOrLoad(renderInterface_->GetGl(), resolvedSpr);
+                        if (wIcon && wIcon->texId) finalSpr = resolvedSpr;
+                    }
+
+                    // Stage 2: Unowned custom/Exotic weapon fallback via one-time local sprites/**/*.txt index
+                    if ((!wIcon || !wIcon->texId) && !inspectItem->modelPath.empty()) {
+                        std::string modelSpr = WeaponIconCache::Instance().ResolveByModelPath(
+                            inspectItem->modelPath, inspectItem->weaponSpriteName);
+                        if (!modelSpr.empty() && modelSpr != resolvedSpr) {
+                            wIcon = WeaponIconCache::Instance().GetOrLoad(renderInterface_->GetGl(), modelSpr);
+                            if (wIcon && wIcon->texId) finalSpr = modelSpr;
+                        }
+                    }
+
+                    if (wIcon && wIcon->texId && wIcon->width > 0 && wIcon->height > 0 && !finalSpr.empty()) {
+                        const float aspect = static_cast<float>(wIcon->width) / static_cast<float>(wIcon->height);
+                        float ih = 22.0f;
+                        float iw = ih * aspect;
+                        if (iw > 66.0f) { iw = 66.0f; ih = iw / (std::max)(0.25f, aspect); }
+                        if (ih > 24.0f) { ih = 24.0f; iw = ih * aspect; }
+                        char silSty[48];
+                        std::snprintf(silSty, sizeof(silSty), "width: %.1fdp; height: %.1fdp;", iw, ih);
+                        iconHtml = "<img class=\"loot-wpn-sil\" src=\"$wpn_icon:" + EscapeRml(finalSpr) +
+                                   "\" style=\"" + std::string(silSty) + "\" />";
+                    }
+                }
+                if (iconHtml.empty()) {
+                    iconHtml = "<img class=\"loot-cat-ico\" src=\"" + std::string(ico) + "\" />";
+                }
+
+                rml += "<div class=\"loot-card " + std::string(cls) + "\" style=\"" + std::string(posSty) + "\">";
+                rml += "<div class=\"loot-icon-wrap\">" + iconHtml + "</div>";
+                rml += "<div class=\"loot-meta-col\"><div class=\"loot-meta-top\">";
+                rml += "<span class=\"loot-tier-pill\">" + std::string(tier) + "</span>";
+                rml += "<span class=\"loot-dist\">" + std::string(distBuf) + "</span></div>";
+                rml += "<div class=\"loot-name\">" + EscapeRml(inspectItem->displayName) + "</div></div></div>";
+            }
+            if (rml != lastLootTagRml_) {
+                ltEl->SetInnerRML(rml);
+                lastLootTagRml_ = std::move(rml);
+            }
+        }
+    }
+
     // 3. Mid-Left Auxiliary HudBus Telemetry (cascades neatly right of CTextMenu when open)
     if (Rml::Element* auxEl = overlayDoc_->GetElementById("aux-slot")) {
         float baseAuxPct = 28.0f * dpR * 100.0f / uiW;
@@ -2596,7 +3050,7 @@ void UiHost::UpdateOverlayDom() {
                 rml += styBuf;
                 rml += "\"><img class=\"frosted-bg\" src=\"$backdrop_blur\" /><div class=\"tel-inner\">";
                 rml += "<div class=\"tel-kicker\">" + EscapeRml(FormatAuxKicker(p->slotId)) + "</div>";
-                size_t maxL = (std::min)(p->lines.size(), static_cast<size_t>(5));
+                size_t maxL = (std::min)(p->lines.size(), static_cast<size_t>(16));
                 for (size_t i = 0; i < maxL; ++i) {
                     rml += (i == 0) ? "<div class=\"tel-line title\">" : "<div class=\"tel-line\">";
                     rml += EscapeRml(p->lines[i]) + "</div>";
@@ -3673,7 +4127,7 @@ void UiHost::UpdateOverlayDom() {
                 rml += styBuf;
                 rml += "\"><img class=\"frosted-bg\" src=\"$backdrop_blur\" /><div class=\"tel-inner\">";
                 rml += "<div class=\"tel-kicker\">SHD // WEAPON SYSTEM</div>";
-                size_t maxL = (std::min)(wpnHud->lines.size(), static_cast<size_t>(6));
+                size_t maxL = (std::min)(wpnHud->lines.size(), static_cast<size_t>(16));
                 for (size_t i = 0; i < maxL; ++i) {
                     rml += (i == 0) ? "<div class=\"tel-line title\">" : "<div class=\"tel-line\">";
                     rml += EscapeRml(wpnHud->lines[i]) + "</div>";
@@ -3686,7 +4140,7 @@ void UiHost::UpdateOverlayDom() {
                 rml += opBuf;
                 rml += ";\"><img class=\"frosted-bg\" src=\"$backdrop_blur\" /><div class=\"tel-inner\">";
                 rml += "<div class=\"tel-kicker\">SHD // WEAPON SPEC</div>";
-                size_t maxL = (std::min)(wpnHud->lines.size(), static_cast<size_t>(6));
+                size_t maxL = (std::min)(wpnHud->lines.size(), static_cast<size_t>(16));
                 for (size_t i = 0; i < maxL; ++i) {
                     rml += (i == 0) ? "<div class=\"tel-line title\">" : "<div class=\"tel-line\">";
                     rml += EscapeRml(wpnHud->lines[i]) + "</div>";
@@ -7316,22 +7770,42 @@ void UiHost::SyncModelAndMotion() {
             SetPropCached(anchorEl, "anch.o", "opacity", opBuf);
         }
 
-        // Tactile ammo clip micro-pulse on fire (0.09s) / reload (0.18s); snaps to "none" when idle!
+        // Tactile ammo clip micro-pulse on fire (0.09s) / reload (0.18s) / reload-finish glow; snaps to "none" when idle!
         if (Rml::Element* clipEl = vitalsDoc_->GetElementById("ammo-clip-el")) {
             const float dur = ammoPulseIsReload_ ? 0.18f : 0.09f;
             const float pAge = static_cast<float>(s.elapsedTime - ammoPulseAt_);
-            if (pAge >= 0.0f && pAge < dur) {
-                const float pt = pAge / dur;
-                const float decay = (1.0f - pt) * (1.0f - pt);
-                const float bump = (ammoPulseIsReload_ ? 0.12f : 0.085f) * decay;
+            const bool finishFlash = (s.reloadFinishFlash > 0.05f);
+            if ((pAge >= 0.0f && pAge < dur) || finishFlash) {
+                float bump = 0.0f;
+                if (pAge >= 0.0f && pAge < dur) {
+                    const float pt = pAge / dur;
+                    const float decay = (1.0f - pt) * (1.0f - pt);
+                    bump = (ammoPulseIsReload_ ? 0.12f : 0.085f) * decay;
+                }
+                if (finishFlash) {
+                    bump = (std::max)(bump, 0.11f * s.reloadFinishFlash);
+                }
                 char scBuf[32];
                 std::snprintf(scBuf, sizeof(scBuf), "scale(%.3f)", 1.0f + bump);
                 SetPropCached(clipEl, "clip.tf", "transform", scBuf);
-                clipEl->SetClass("reload-pop", ammoPulseIsReload_);
+                clipEl->SetClass("reload-pop", ammoPulseIsReload_ || finishFlash);
             } else {
                 SetPropCached(clipEl, "clip.tf", "transform", "none");
                 clipEl->SetClass("reload-pop", false);
             }
+        }
+
+        // Low-ammo magazine gauge pulse & reload-finish bright flash
+        if (Rml::Element* mgEl = vitalsDoc_->GetElementById("mag-gauge-fill")) {
+            const bool finishFlash = (s.reloadFinishFlash > 0.08f);
+            mgEl->SetClass("reload-flash", finishFlash);
+            float mgOp = 1.0f;
+            if (!finishFlash && dmLowAmmo_) {
+                mgOp = 0.48f + 0.52f * (0.5f + 0.5f * std::sin(static_cast<float>(s.elapsedTime) * 7.2f));
+            }
+            char mOp[16];
+            std::snprintf(mOp, sizeof(mOp), "%.2f", mgOp);
+            SetPropCached(mgEl, "mg.o", "opacity", mOp);
         }
 
         // Restrained Division 2 two-tier low-HP breathing edge (<=50% gentle amber, <=25% accelerated red) / armor-break cyan flash
