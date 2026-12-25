@@ -5896,6 +5896,8 @@ body {
     flex-direction: row;
     align-items: center;
     justify-content: space-between;
+    width: 100%;
+    min-height: 22dp;
 }
 
 .ds-ally-grp {
@@ -6025,10 +6027,10 @@ body {
     margin-bottom: 2dp;
 }
 
-/* Spectator Main-HUD Style Vitals Cluster (Segmented Barcode Armor + Orange/Green HP Bar + Telemetry Cells) */
+/* Spectator Main-HUD Style Vitals Cluster (Block stack for 100% deterministic RmlUi height) */
 .ds-sp-vitals {
-    display: flex;
-    flex-direction: column;
+    display: block;
+    box-sizing: border-box;
     width: 196dp;
     margin-left: 16dp;
     flex-shrink: 0;
@@ -6037,7 +6039,7 @@ body {
 .ds-sp-ap-row {
     display: flex;
     flex-direction: row;
-    width: 100%;
+    width: 196dp;
     height: 7dp;
     margin-bottom: 3dp;
 }
@@ -6085,8 +6087,9 @@ body {
 .ds-sp-hp-track {
     display: block;
     position: relative;
-    width: 100%;
+    width: 196dp;
     height: 5dp;
+    margin-bottom: 6dp;
     background-color: rgba(8, 12, 18, 185);
     overflow: hidden;
 }
@@ -6115,18 +6118,22 @@ body {
 .ds-sp-nums {
     display: flex;
     flex-direction: row;
-    margin-top: 5dp;
+    justify-content: space-between;
+    width: 196dp;
+    height: 24dp;
 }
 
 .ds-sp-cell {
     display: flex;
     flex-direction: row;
-    align-items: baseline;
+    align-items: center;
     justify-content: space-between;
-    flex: 1;
-    padding: 2.5dp 8dp;
-    background-color: rgba(8, 11, 16, 165);
-    border: 1dp rgba(255, 255, 255, 26);
+    box-sizing: border-box;
+    width: 95dp;
+    height: 24dp;
+    padding: 0dp 8dp;
+    background-color: rgba(8, 11, 16, 175);
+    border: 1dp rgba(255, 255, 255, 28);
 }
 
 .ds-sp-cell:first-child {
@@ -6134,7 +6141,7 @@ body {
 }
 
 .ds-sp-lbl {
-    font-size: 10.5dp;
+    font-size: 11dp;
     font-weight: 700;
     letter-spacing: 0.7dp;
     color: rgba(154, 170, 188, 225);
@@ -6143,7 +6150,7 @@ body {
 .ds-sp-hp-val {
     font-size: 16dp;
     font-weight: 700;
-    line-height: 17dp;
+    line-height: 22dp;
     color: #FF9B32;
 }
 
@@ -6158,7 +6165,7 @@ body {
 .ds-sp-ap-val {
     font-size: 16dp;
     font-weight: 700;
-    line-height: 17dp;
+    line-height: 22dp;
     color: #4CE0FF;
 }
 
