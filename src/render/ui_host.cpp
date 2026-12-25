@@ -2708,14 +2708,14 @@ void UiHost::UpdateOverlayDom() {
                         if (isOverHp) {
                             const float basePct = std::clamp(static_cast<float>(baseHp) * 100.0f / curHp, 0.0f, 100.0f);
                             const float overPct = std::clamp((curHp - static_cast<float>(baseHp)) * 100.0f / curHp, 0.0f, 100.0f);
-                            char bbuf[64], obuf[64];
+                            char bbuf[128], obuf[128];
                             std::snprintf(bbuf, sizeof(bbuf), "<div class=\"ds-sp-hp-fill\" style=\"width: %.1f%%;\"></div>", basePct);
                             std::snprintf(obuf, sizeof(obuf), "<div class=\"ds-sp-hp-over\" style=\"left: %.1f%%; width: %.1f%%;\"></div>", basePct, overPct);
                             rml += bbuf;
                             rml += obuf;
                         } else {
                             const float hpPct = std::clamp(curHp * 100.0f / static_cast<float>(baseHp), 0.0f, 100.0f);
-                            char hbuf[80];
+                            char hbuf[128];
                             std::snprintf(hbuf, sizeof(hbuf), "<div class=\"ds-sp-hp-fill%s\" style=\"width: %.1f%%;\"></div>",
                                           isLowHp ? " low" : "", hpPct);
                             rml += hbuf;

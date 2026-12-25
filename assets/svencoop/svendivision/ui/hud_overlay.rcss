@@ -6067,21 +6067,21 @@ body {
 }
 
 .ds-sp-ap-seg.full {
-    background-color: rgba(252, 253, 255, 252);
+    background-color: rgba(248, 250, 252, 250);
 }
 
 .ds-sp-ap-seg.full-over {
-    background-color: rgba(58, 186, 255, 252);
+    background-color: rgba(66, 184, 255, 250);
 }
 
 .ds-sp-ap-fill {
     display: block;
     height: 7dp;
-    background-color: rgba(252, 253, 255, 252);
+    background-color: rgba(248, 250, 252, 250);
 }
 
 .ds-sp-ap-fill.over {
-    background-color: rgba(58, 186, 255, 252);
+    background-color: rgba(66, 184, 255, 250);
 }
 
 .ds-sp-hp-track {
@@ -6100,11 +6100,11 @@ body {
     left: 0;
     top: 0;
     height: 5dp;
-    background-color: #FF8C1E;
+    background-color: #66DCFF;
 }
 
 .ds-sp-hp-fill.low {
-    background-color: #FF3B30;
+    background-color: #FF4838;
 }
 
 .ds-sp-hp-over {
@@ -6112,7 +6112,7 @@ body {
     position: absolute;
     top: 0;
     height: 5dp;
-    background-color: #3EE884;
+    background-color: #42E882;
 }
 
 .ds-sp-nums {
@@ -6151,22 +6151,22 @@ body {
     font-size: 16dp;
     font-weight: 700;
     line-height: 22dp;
-    color: #FF9B32;
+    color: #66DCFF;
 }
 
 .ds-sp-hp-val.over {
-    color: #42F08A;
+    color: #42E882;
 }
 
 .ds-sp-hp-val.low {
-    color: #FF4840;
+    color: #FF4838;
 }
 
 .ds-sp-ap-val {
     font-size: 16dp;
     font-weight: 700;
     line-height: 22dp;
-    color: #4CE0FF;
+    color: #F2F6FA;
 }
 
 .ds-sp-ap-val.empty {
