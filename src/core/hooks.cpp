@@ -555,6 +555,12 @@ void Hook_CL_CreateMove(float frametime, usercmd_t* cmd, int active) {
         constexpr int kInAttack = (1 << 0);
         constexpr int kInJump = (1 << 1);
         constexpr int kInAttack2 = (1 << 11);
+        // While switching weapons via WeaponSelector LMB-hold, strip IN_ATTACK strictly until
+        // CurWeapon confirms the server switched away from the old weapon (prevents RTT misfire
+        // while still allowing held LMB to fire immediately once the new weapon finishes Deploy).
+        if (WeaponSelector::Instance().ShouldSuppressAttack()) {
+            cmd->buttons &= ~kInAttack;
+        }
         auto& state = GetHudState();
         state.attack2Held = (cmd->buttons & kInAttack2) != 0;
         // Only record combat fire on LMB (non-heal tools) or RMB strictly for true melee weapons.

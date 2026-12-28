@@ -64,6 +64,10 @@ public:
     // Called from HUD_Key_Event. Returns true if the Division 2 selector consumed the key.
     bool HandleKeyEvent(int down, int keynum, const char* binding);
 
+    // Called from CL_CreateMove: suppresses IN_ATTACK strictly during the network RTT
+    // between clicking LMB to switch weapons and CurWeapon confirming the new weapon deployed.
+    bool ShouldSuppressAttack() const { return suppressAttackUntilSwitch_; }
+
     // Called from HUD_Frame to update fade/expiry animations.
     void Update(double now, float dt);
 
@@ -106,6 +110,9 @@ private:
     int activeWeaponId_ = 0;
     int lastWeaponId_ = 0;
     double lastDropAt_ = -100.0;
+    bool suppressAttackUntilSwitch_ = false;
+    int suppressAttackFromWeaponId_ = 0;
+    int suppressAttackKey_ = 0;
 
     bool open_ = false;
     bool fastFlash_ = false;

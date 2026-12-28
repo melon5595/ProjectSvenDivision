@@ -499,18 +499,25 @@ void UiHost::OnMapChange() {
     lastSquadCount_ = 0;
     prevVitalsWeaponId_ = -1;
     prevVitalsClip_ = -1;
+    prevVitalsAlt_ = -1;
     prevVitalsHealth_ = -1;
     prevVitalsArmor_ = -1;
     localDiedAt_ = -100.0;
     lastLootBadgesRml_ = kForceClearSentinel;
     lastLootTagRml_ = kForceClearSentinel;
     ammoPulseAt_ = -100.0;
+    ammoPulseIsReload_ = false;
+    altPulseAt_ = -100.0;
+    altPulseIsReload_ = false;
     armorBreakFlashAt_ = -100.0;
     hpFlashAt_ = -100.0;
     hpFlashDir_ = 0;
     apFlashAt_ = -100.0;
     apFlashDir_ = 0;
     lastCreditsRml_ = kForceClearSentinel;
+    lastAmmoIconRml_ = kForceClearSentinel;
+    lastAmmo2IconRml_ = kForceClearSentinel;
+    lastAmmo2ResIconRml_ = kForceClearSentinel;
     lastCenterRml_ = kForceClearSentinel;
     lastTextMenuRml_ = kForceClearSentinel;
     lastVoteRml_ = kForceClearSentinel;
@@ -1218,6 +1225,7 @@ bool UiHost::SetupDataModel() {
     constructor.Bind("reserve_text", &dmReserveText_);
     constructor.Bind("clip_pct", &dmClipPct_);
     constructor.Bind("low_ammo", &dmLowAmmo_);
+    constructor.Bind("has_ammo_icon", &dmHasAmmoIcon_);
 
     constructor.Bind("has_alt_ammo", &dmHasAltAmmo_);
     constructor.Bind("alt_text", &dmAltText_);
@@ -1327,6 +1335,9 @@ void UiHost::UnloadDocuments() {
     lastSquadDomAt_ = -100.0;
     lastSquadCount_ = 0;
     lastCreditsRml_.clear();
+    lastAmmoIconRml_.clear();
+    lastAmmo2IconRml_.clear();
+    lastAmmo2ResIconRml_.clear();
     lastCenterRml_.clear();
     lastTextMenuRml_.clear();
     lastVoteRml_.clear();
@@ -1621,6 +1632,102 @@ void UiHost::UpdateVitalsCreditsDom(bool hiddenByTacSlot) {
     if (rml != lastCreditsRml_) {
         container->SetInnerRML(rml);
         lastCreditsRml_ = std::move(rml);
+    }
+}
+
+void UiHost::UpdateAmmoIconsDom() {
+    if (!vitalsDoc_) return;
+    const auto& s = GetHudState();
+
+    // Resolve full weapon sprite txt key (includes custom CustWeapon / WeaponSpr subdirectories!)
+    std::string sprKey;
+    if (s.hasActiveWeapon && s.weaponId > 0) {
+        std::string dummyLbl;
+        WeaponSelector::Instance().GetWeaponDisplayAndSprite(s.weaponId, dummyLbl, sprKey);
+    }
+    if (sprKey.empty()) sprKey = s.rawWeaponSpriteName;
+
+    const bool readyGl = (renderInterface_ && renderInterface_->IsReady());
+    const bool hasPrimaryAmmo = s.hasActiveWeapon && (s.clip >= 0 || s.ammoType >= 0);
+    const bool hasAlt = (s.clip2 >= 0 || s.ammo2Type >= 0);
+    const bool hasAltRes = (s.clip2 >= 0 && s.ammo2Type >= 0);
+
+    std::string rmlPrimary;
+    if (readyGl && hasPrimaryAmmo && !sprKey.empty()) {
+        if (const CachedWeaponIcon* ico = WeaponIconCache::Instance().GetOrLoad(
+                renderInterface_->GetGl(), sprKey, SpriteIconKind::Ammo)) {
+            if (ico->texId && ico->width > 0 && ico->height > 0) {
+                const float aspect = static_cast<float>(ico->width) / static_cast<float>(ico->height);
+                float hDp = 14.5f;
+                float wDp = hDp * aspect;
+                if (wDp > 20.0f) {
+                    wDp = 20.0f;
+                    hDp = wDp / (std::max)(0.25f, aspect);
+                }
+                if (hDp < 9.0f) hDp = 9.0f;
+                char sbuf[56];
+                std::snprintf(sbuf, sizeof(sbuf), "width: %.1fdp; height: %.1fdp;", wDp, hDp);
+                rmlPrimary = "<img class=\"ammo-ico\" src=\"$ammo_icon:" + EscapeRml(sprKey) +
+                             "\" style=\"" + std::string(sbuf) + "\" />";
+            }
+        }
+    }
+
+    const bool nextHasAmmoIcon = !rmlPrimary.empty();
+    if (dmHasAmmoIcon_ != nextHasAmmoIcon) {
+        dmHasAmmoIcon_ = nextHasAmmoIcon;
+        if (modelHandle_) modelHandle_.DirtyVariable("has_ammo_icon");
+    }
+
+    if (Rml::Element* el = vitalsDoc_->GetElementById("ammo-icon-slot")) {
+        if (rmlPrimary != lastAmmoIconRml_) {
+            el->SetInnerRML(rmlPrimary);
+            lastAmmoIconRml_ = std::move(rmlPrimary);
+        }
+    }
+
+    std::string rmlAlt;
+    std::string rmlAltRes;
+    if (hasAlt) {
+        std::string altImg;
+        if (readyGl && !sprKey.empty()) {
+            if (const CachedWeaponIcon* altIcon = WeaponIconCache::Instance().GetOrLoad(
+                    renderInterface_->GetGl(), sprKey, SpriteIconKind::Ammo2)) {
+                if (altIcon->texId && altIcon->width > 0 && altIcon->height > 0) {
+                    const float aspect = static_cast<float>(altIcon->width) / static_cast<float>(altIcon->height);
+                    float hDp = hasAltRes ? 11.5f : 13.5f;
+                    float wDp = hDp * aspect;
+                    const float maxW = hasAltRes ? 15.0f : 19.0f;
+                    if (wDp > maxW) {
+                        wDp = maxW;
+                        hDp = wDp / (std::max)(0.25f, aspect);
+                    }
+                    if (hDp < 8.0f) hDp = 8.0f;
+                    char sbuf[56];
+                    std::snprintf(sbuf, sizeof(sbuf), "width: %.1fdp; height: %.1fdp;", wDp, hDp);
+                    altImg = "<img class=\"ammo2-ico\" src=\"$ammo2_icon:" + EscapeRml(sprKey) +
+                             "\" style=\"" + std::string(sbuf) + "\" />";
+                }
+            }
+        }
+        if (hasAltRes) {
+            rmlAltRes = std::move(altImg);
+        } else {
+            rmlAlt = !altImg.empty() ? std::move(altImg) : std::string("<span class=\"alt-tag\">ALT</span>");
+        }
+    }
+
+    if (Rml::Element* el2 = vitalsDoc_->GetElementById("ammo2-icon-slot")) {
+        if (rmlAlt != lastAmmo2IconRml_) {
+            el2->SetInnerRML(rmlAlt);
+            lastAmmo2IconRml_ = std::move(rmlAlt);
+        }
+    }
+    if (Rml::Element* el2r = vitalsDoc_->GetElementById("ammo2-res-icon-slot")) {
+        if (rmlAltRes != lastAmmo2ResIconRml_) {
+            el2r->SetInnerRML(rmlAltRes);
+            lastAmmo2ResIconRml_ = std::move(rmlAltRes);
+        }
     }
 }
 
@@ -7634,19 +7741,34 @@ void UiHost::SyncModelAndMotion() {
     UpdateHevHazardsDom();
     UpdateEccoBadgesDom();
 
-    // --- Primary ammo ---
-    bool hasClip = s.hasActiveWeapon && (s.clip >= 0);
-    if (hasClip) {
-        if (s.weaponId == prevVitalsWeaponId_ && prevVitalsClip_ >= 0 && s.clip != prevVitalsClip_) {
-            ammoPulseAt_ = s.elapsedTime;
-            ammoPulseIsReload_ = (s.clip > prevVitalsClip_);
-        }
-        prevVitalsWeaponId_ = s.weaponId;
-        prevVitalsClip_ = s.clip;
-    } else {
-        prevVitalsWeaponId_ = s.weaponId;
-        prevVitalsClip_ = -1;
+    // --- Primary & secondary ammo change tracking (micro-pulse on fire & reload/refill) ---
+    const bool sameWeapon = (s.hasActiveWeapon && s.weaponId == prevVitalsWeaponId_);
+    const bool hasClip = s.hasActiveWeapon && (s.clip >= 0);
+    const bool hasPrimaryPool = s.hasActiveWeapon && (s.ammoType >= 0);
+    const int curPrimaryVal = hasClip ? s.clip : (hasPrimaryPool ? (std::max)(0, s.reserveAmmo) : -1);
+    if (sameWeapon && curPrimaryVal >= 0 && prevVitalsClip_ >= 0 && curPrimaryVal != prevVitalsClip_) {
+        ammoPulseAt_ = s.elapsedTime;
+        ammoPulseIsReload_ = (curPrimaryVal > prevVitalsClip_);
+    } else if (!sameWeapon) {
+        ammoPulseAt_ = -100.0;
+        ammoPulseIsReload_ = false;
     }
+
+    const bool hasClip2 = (s.clip2 >= 0);
+    const bool hasAmmo2 = (s.ammo2Type >= 0);
+    const int curAltVal = hasClip2 ? (std::max)(0, s.clip2) : (hasAmmo2 ? (std::max)(0, s.reserveAmmo2) : -1);
+    if (sameWeapon && curAltVal >= 0 && prevVitalsAlt_ >= 0 && curAltVal != prevVitalsAlt_) {
+        altPulseAt_ = s.elapsedTime;
+        altPulseIsReload_ = (curAltVal > prevVitalsAlt_);
+    } else if (!sameWeapon) {
+        altPulseAt_ = -100.0;
+        altPulseIsReload_ = false;
+    }
+
+    prevVitalsWeaponId_ = s.hasActiveWeapon ? s.weaponId : -1;
+    prevVitalsClip_ = curPrimaryVal;
+    prevVitalsAlt_ = curAltVal;
+
     setVar(dmWeaponName_, s.weaponName.empty() ? std::string("READY") : s.weaponName, "weapon_name");
     if (hasClip) {
         setVar(dmClipText_, std::to_string(s.clip), "clip_text");
@@ -7658,7 +7780,7 @@ void UiHost::SyncModelAndMotion() {
             setFloat(dmClipPct_, (s.clip > 0) ? 100.0f : 0.0f, "clip_pct");
             setVar(dmLowAmmo_, (s.clip == 0), "low_ammo");
         }
-    } else if (s.hasActiveWeapon && s.ammoType >= 0) {
+    } else if (hasPrimaryPool) {
         setVar(dmClipText_, std::to_string((std::max)(0, s.reserveAmmo)), "clip_text");
         setVar(dmReserveText_, std::string(), "reserve_text");
         setFloat(dmClipPct_, (s.reserveAmmo > 0) ? 100.0f : 0.0f, "clip_pct");
@@ -7671,8 +7793,6 @@ void UiHost::SyncModelAndMotion() {
     }
 
     // --- Secondary / alt ammo (supports clip2 + reserveAmmo2 dual display like primary ammo!) ---
-    const bool hasClip2 = (s.clip2 >= 0);
-    const bool hasAmmo2 = (s.ammo2Type >= 0);
     setVar(dmHasAltAmmo_, (hasClip2 || hasAmmo2), "has_alt_ammo");
     setVar(dmHasAltReserve_, (hasClip2 && hasAmmo2), "has_alt_reserve");
     if (hasClip2) {
@@ -7727,6 +7847,7 @@ void UiHost::SyncModelAndMotion() {
     setSlot(dmSlot2_, ns2, "slot2");
     setSlot(dmSlot3_, ns3, "slot3");
     UpdateVitalsCreditsDom(eccoInSlot);
+    UpdateAmmoIconsDom();
 
     // --- 1P / 3P smooth anchor position, Chatbox rightward dodge & opposing 3D tilt ---
     float baseTargetX = s.isThirdPerson ? GetHud3pXPercent() : GetHud1pXPercent();
@@ -7770,8 +7891,13 @@ void UiHost::SyncModelAndMotion() {
             SetPropCached(anchorEl, "anch.o", "opacity", opBuf);
         }
 
-        // Tactile ammo clip micro-pulse on fire (0.09s) / reload (0.18s) / reload-finish glow; snaps to "none" when idle!
+        // Tactile ammo clip micro-pulse + auto font-size classes for long counts (e.g. 10000+)
         if (Rml::Element* clipEl = vitalsDoc_->GetElementById("ammo-clip-el")) {
+            const size_t clipLen = dmClipText_.size();
+            clipEl->SetClass("sz-4", clipLen == 4);
+            clipEl->SetClass("sz-5", clipLen == 5);
+            clipEl->SetClass("sz-6", clipLen >= 6);
+
             const float dur = ammoPulseIsReload_ ? 0.18f : 0.09f;
             const float pAge = static_cast<float>(s.elapsedTime - ammoPulseAt_);
             const bool finishFlash = (s.reloadFinishFlash > 0.05f);
@@ -7793,6 +7919,37 @@ void UiHost::SyncModelAndMotion() {
                 SetPropCached(clipEl, "clip.tf", "transform", "none");
                 clipEl->SetClass("reload-pop", false);
             }
+        }
+        if (Rml::Element* resEl = vitalsDoc_->GetElementById("ammo-reserve-el")) {
+            const size_t resLen = dmReserveText_.size();
+            resEl->SetClass("sz-5", resLen == 5);
+            resEl->SetClass("sz-6", resLen >= 6);
+        }
+
+        // Tactile alt-ammo micro-pulse (fire / reload-refill) + auto font-size classes
+        if (Rml::Element* altEl = vitalsDoc_->GetElementById("alt-value-el")) {
+            const size_t altLen = dmAltText_.size();
+            altEl->SetClass("sz-3", altLen == 3);
+            altEl->SetClass("sz-4", altLen == 4);
+            altEl->SetClass("sz-5", altLen >= 5);
+
+            const float dur = altPulseIsReload_ ? 0.18f : 0.09f;
+            const float pAge = static_cast<float>(s.elapsedTime - altPulseAt_);
+            if (pAge >= 0.0f && pAge < dur) {
+                const float pt = pAge / dur;
+                const float decay = (1.0f - pt) * (1.0f - pt);
+                const float bump = (altPulseIsReload_ ? 0.14f : 0.10f) * decay;
+                char scBuf[32];
+                std::snprintf(scBuf, sizeof(scBuf), "scale(%.3f)", 1.0f + bump);
+                SetPropCached(altEl, "alt.tf", "transform", scBuf);
+                altEl->SetClass("reload-pop", altPulseIsReload_);
+            } else {
+                SetPropCached(altEl, "alt.tf", "transform", "none");
+                altEl->SetClass("reload-pop", false);
+            }
+        }
+        if (Rml::Element* altResEl = vitalsDoc_->GetElementById("alt-reserve-el")) {
+            altResEl->SetClass("sz-5", dmAltReserveText_.size() >= 5);
         }
 
         // Low-ammo magazine gauge pulse & reload-finish bright flash

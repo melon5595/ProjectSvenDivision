@@ -77,6 +77,7 @@ private:
     void UpdateHevHazardsDom();
     void UpdateEccoBadgesDom();
     void UpdateVitalsCreditsDom(bool hiddenByTacSlot);
+    void UpdateAmmoIconsDom();
     void UpdateOverlayDom();
     void EnsureWselCardPool(size_t needed);
     void UpdateWpnSelectorDoc(bool canShow, bool& docShownThisFrame);
@@ -204,10 +205,13 @@ private:
     bool wasHudVisible_ = false;
     int prevVitalsWeaponId_ = -1;
     int prevVitalsClip_ = -1;
+    int prevVitalsAlt_ = -1;
     int prevVitalsHealth_ = -1;
     int prevVitalsArmor_ = -1;
     double ammoPulseAt_ = -100.0;
     bool ammoPulseIsReload_ = false;
+    double altPulseAt_ = -100.0;
+    bool altPulseIsReload_ = false;
     double armorBreakFlashAt_ = -100.0;
     double hpFlashAt_ = -100.0;
     int hpFlashDir_ = 0; // -1=damage(red), +1=heal(green)
@@ -367,6 +371,9 @@ private:
     std::string lastFiremodeRml_;
     std::string lastSquadRml_;
     std::string lastCreditsRml_;
+    std::string lastAmmoIconRml_;
+    std::string lastAmmo2IconRml_;
+    std::string lastAmmo2ResIconRml_;
     std::string lastCenterRml_;
     std::string lastTextMenuRml_;
     std::string lastVoteRml_;
@@ -387,6 +394,7 @@ private:
     std::string dmReserveText_;
     float dmClipPct_ = 100.0f;
     bool dmLowAmmo_ = false;
+    bool dmHasAmmoIcon_ = false;
 
     bool dmHasAltAmmo_ = false;
     std::string dmAltText_ = "--";

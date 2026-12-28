@@ -15,14 +15,21 @@ struct CachedWeaponIcon {
     bool attempted = false;
 };
 
-// Extracts native Sven Co-op / GoldSrc weapon selection silhouettes directly from
-// sprites/<weapon>.txt ("weapon" / "weapon_s") + IDSP v2 .spr files via COM_LoadFile.
+enum class SpriteIconKind : uint8_t {
+    Weapon = 0,
+    Ammo = 1,
+    Ammo2 = 2
+};
+
+// Extracts native Sven Co-op / GoldSrc weapon & ammo silhouettes directly from
+// sprites/<weapon>.txt ("weapon" / "weapon_s" / "ammo" / "ammo2") + IDSP v2 .spr files via COM_LoadFile.
 class WeaponIconCache {
 public:
     static WeaponIconCache& Instance();
 
     void Clear(const gl::Api& gl);
-    const CachedWeaponIcon* GetOrLoad(const gl::Api& gl, const std::string& weaponSpriteName);
+    const CachedWeaponIcon* GetOrLoad(const gl::Api& gl, const std::string& weaponSpriteName,
+                                      SpriteIconKind kind = SpriteIconKind::Weapon);
     // Resolves unowned third-party/custom ground weapons (e.g. models/nullplay/weapon/ins2/grease/w_grease.mdl)
     // against local svencoop_addon / svencoop_downloads / svencoop sprites/**/*.txt (indexed lazily once!).
     std::string ResolveByModelPath(const std::string& modelPath, const std::string& fallbackSpriteName);
@@ -37,7 +44,8 @@ private:
     };
 
     void EnsureSpriteIndexBuilt();
-    bool LoadFromSpriteTxt(const gl::Api& gl, const std::string& weaponSpriteName, CachedWeaponIcon& out);
+    bool LoadFromSpriteTxt(const gl::Api& gl, const std::string& weaponSpriteName,
+                           SpriteIconKind kind, CachedWeaponIcon& out);
     bool DecodeSprRectToGl(const gl::Api& gl, const std::string& sprRelPath,
                            int rx, int ry, int rw, int rh, CachedWeaponIcon& out);
 

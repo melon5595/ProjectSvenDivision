@@ -58,6 +58,9 @@ void WeaponSelector::Reset() {
     activeWeaponId_ = 0;
     lastWeaponId_ = 0;
     lastDropAt_ = -100.0;
+    suppressAttackUntilSwitch_ = false;
+    suppressAttackFromWeaponId_ = 0;
+    suppressAttackKey_ = 0;
     open_ = false;
     fastFlash_ = false;
     selectedSlot_ = 0;
@@ -71,6 +74,9 @@ void WeaponSelector::Reset() {
 void WeaponSelector::OnResetHud() {
     // Do NOT wipe owned flags here; HUD_TxferPredictionData (weapon_data_s[256]) is the
     // authoritative per-frame ownership source on Sven Co-op (same as vanilla CHudAmmo).
+    suppressAttackUntilSwitch_ = false;
+    suppressAttackFromWeaponId_ = 0;
+    suppressAttackKey_ = 0;
     open_ = false;
     fastFlash_ = false;
     selectedWeaponId_ = 0;
@@ -289,6 +295,8 @@ void WeaponSelector::OnCurWeapon(int state, int id, int clip, int clip2) {
             }
             activeWeaponId_ = 0;
             open_ = false;
+            suppressAttackUntilSwitch_ = false;
+            suppressAttackKey_ = 0;
             ++gridVersion_;
         }
         return;
@@ -305,6 +313,12 @@ void WeaponSelector::OnCurWeapon(int state, int id, int clip, int clip2) {
     }
 
     if (state != 0) {
+        if (suppressAttackUntilSwitch_ && id != suppressAttackFromWeaponId_) {
+            // Server confirmed weapon switch & started Deploy(); release IN_ATTACK guard so
+            // holding LMB through Deploy() automatically fires the moment the weapon is ready!
+            suppressAttackUntilSwitch_ = false;
+            suppressAttackKey_ = 0;
+        }
         if (activeWeaponId_ > 0 && activeWeaponId_ != id) {
             // If player just ran "drop" within 0.45s and active weapon switched away, prune dropped gun!
             if ((now - lastDropAt_) <= 0.45) {
@@ -457,12 +471,23 @@ void WeaponSelector::CloseSelector(double /*now*/) {
 }
 
 bool WeaponSelector::HandleKeyEvent(int down, int keynum, const char* binding) {
+    if (!down && suppressAttackUntilSwitch_ &&
+        (keynum == suppressAttackKey_ || keynum == K_MOUSE1)) {
+        suppressAttackUntilSwitch_ = false;
+        suppressAttackKey_ = 0;
+    }
     if (!IsWeaponSelectorEnabled() || !IsVitalsEnabled()) {
+        suppressAttackUntilSwitch_ = false;
+        suppressAttackKey_ = 0;
         return false;
     }
     const auto& hud = GetHudState();
     if (!hud.inGame || hud.hideCombatHud || ConfigMenu::Instance().IsOpen() ||
         SystemUiRouter::Instance().IsMenuDisplayed()) {
+        if (!hud.inGame || hud.hideCombatHud) {
+            suppressAttackUntilSwitch_ = false;
+            suppressAttackKey_ = 0;
+        }
         return false;
     }
 
@@ -475,22 +500,40 @@ bool WeaponSelector::HandleKeyEvent(int down, int keynum, const char* binding) {
     const double now = hud.elapsedTime;
     const float fastSwitch = g_engfuncs.pfnGetCvarFloat ? g_engfuncs.pfnGetCvarFloat("hud_fastswitch") : 0.0f;
 
-    // 1. Handle active non-fastFlash selector confirmation / cancellation
-    if (open_ && !fastFlash_) {
-        if (keynum == K_MOUSE1) {
-            if (down) {
-                EquipWeaponId(selectedWeaponId_, now, false);
-            }
-            return true; // Swallow fire click so selecting a gun never shoots accidentally!
+    // Never swallow key-up events so -attack / -attack2 can never get stuck!
+    if (!down) {
+        if (suppressAttackUntilSwitch_ &&
+            (keynum == suppressAttackKey_ || keynum == K_MOUSE1)) {
+            suppressAttackUntilSwitch_ = false;
+            suppressAttackKey_ = 0;
         }
-        if (keynum == K_MOUSE2 || keynum == K_ESCAPE) {
-            if (down) CloseSelector(now);
-            return true;
-        }
+        return false;
     }
 
-    if (!down) {
-        return false;
+    // 1. Handle active non-fastFlash selector confirmation / cancellation
+    if (open_ && !fastFlash_) {
+        const bool isAttackKey = (keynum == K_MOUSE1) || (binding && std::strcmp(binding, "+attack") == 0);
+        if (isAttackKey) {
+            const int targetId = selectedWeaponId_;
+            const int prevActiveId = activeWeaponId_;
+            const bool switchingWeapon = (targetId > 0 && targetId != prevActiveId);
+            EquipWeaponId(targetId, now, false);
+            if (switchingWeapon) {
+                // Allow +attack to reach GoldSrc so holding LMB through Deploy() fires immediately
+                // once Deploy() finishes (matching vanilla HUD). CL_CreateMove strips IN_ATTACK
+                // until CurWeapon confirms the server actually switched off prevActiveId, preventing
+                // any accidental shot from the previous weapon during network RTT.
+                suppressAttackUntilSwitch_ = true;
+                suppressAttackFromWeaponId_ = prevActiveId;
+                suppressAttackKey_ = keynum;
+                return false;
+            }
+            return true; // Re-selecting the already-equipped weapon: swallow click so it won't misfire
+        }
+        if (keynum == K_MOUSE2 || keynum == K_ESCAPE) {
+            CloseSelector(now);
+            return true;
+        }
     }
 
     // 2. Digit slot keys (slot1..slot10 / 1..9, 0)

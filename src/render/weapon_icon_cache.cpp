@@ -241,22 +241,29 @@ std::string WeaponIconCache::ResolveByModelPath(const std::string& modelPath, co
     return fallbackSpriteName;
 }
 
-const CachedWeaponIcon* WeaponIconCache::GetOrLoad(const gl::Api& gl, const std::string& weaponSpriteName) {
+const CachedWeaponIcon* WeaponIconCache::GetOrLoad(const gl::Api& gl, const std::string& weaponSpriteName,
+                                                   SpriteIconKind kind) {
     if (weaponSpriteName.empty()) return nullptr;
 
-    auto it = cache_.find(weaponSpriteName);
+    std::string cacheKey;
+    if (kind == SpriteIconKind::Ammo) cacheKey = "ammo:" + weaponSpriteName;
+    else if (kind == SpriteIconKind::Ammo2) cacheKey = "ammo2:" + weaponSpriteName;
+    else cacheKey = weaponSpriteName;
+
+    auto it = cache_.find(cacheKey);
     if (it != cache_.end()) {
         return it->second.texId ? &it->second : nullptr;
     }
 
     CachedWeaponIcon entry{};
     entry.attempted = true;
-    LoadFromSpriteTxt(gl, weaponSpriteName, entry);
-    auto res = cache_.emplace(weaponSpriteName, entry);
+    LoadFromSpriteTxt(gl, weaponSpriteName, kind, entry);
+    auto res = cache_.emplace(std::move(cacheKey), entry);
     return res.first->second.texId ? &res.first->second : nullptr;
 }
 
-bool WeaponIconCache::LoadFromSpriteTxt(const gl::Api& gl, const std::string& weaponSpriteName, CachedWeaponIcon& out) {
+bool WeaponIconCache::LoadFromSpriteTxt(const gl::Api& gl, const std::string& weaponSpriteName,
+                                        SpriteIconKind kind, CachedWeaponIcon& out) {
     if (!g_engfuncs.pfnSPR_GetList) return false;
 
     // Normalize base name (with and without "weapon_" prefix)
@@ -291,18 +298,29 @@ bool WeaponIconCache::LoadFromSpriteTxt(const gl::Api& gl, const std::string& we
         client_sprite_t* list = g_engfuncs.pfnSPR_GetList(mutablePath.data(), &count);
         if (!list || count <= 0) continue;
 
-        client_sprite_t* foundNormal = nullptr;
-        client_sprite_t* foundSel = nullptr;
-        for (int i = 0; i < count; ++i) {
-            if (std::strcmp(list[i].szName, "weapon") == 0) {
-                if (!foundNormal || list[i].iRes > foundNormal->iRes) foundNormal = &list[i];
-            } else if (std::strcmp(list[i].szName, "weapon_s") == 0) {
-                if (!foundSel || list[i].iRes > foundSel->iRes) foundSel = &list[i];
+        if (kind == SpriteIconKind::Weapon) {
+            client_sprite_t* foundNormal = nullptr;
+            client_sprite_t* foundSel = nullptr;
+            for (int i = 0; i < count; ++i) {
+                if (std::strcmp(list[i].szName, "weapon") == 0) {
+                    if (!foundNormal || list[i].iRes > foundNormal->iRes) foundNormal = &list[i];
+                } else if (std::strcmp(list[i].szName, "weapon_s") == 0) {
+                    if (!foundSel || list[i].iRes > foundSel->iRes) foundSel = &list[i];
+                }
+            }
+            best = foundNormal ? foundNormal : foundSel;
+        } else {
+            const char* wantName = (kind == SpriteIconKind::Ammo2) ? "ammo2" : "ammo";
+            for (int i = 0; i < count; ++i) {
+                if (std::strcmp(list[i].szName, wantName) == 0) {
+                    if (!best || list[i].iRes > best->iRes) best = &list[i];
+                }
             }
         }
-        best = foundNormal ? foundNormal : foundSel;
         if (best) {
-            DebugLog("Resolved weapon sprite txt: %s -> %s\n", txtPath.c_str(), best->szSprite);
+            DebugLog("Resolved %s sprite txt: %s -> %s\n",
+                     (kind == SpriteIconKind::Ammo2) ? "ammo2" : ((kind == SpriteIconKind::Ammo) ? "ammo" : "weapon"),
+                     txtPath.c_str(), best->szSprite);
             break;
         }
     }

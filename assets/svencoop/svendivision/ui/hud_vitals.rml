@@ -43,15 +43,17 @@
 
                         <div class="col-ammo">
                             <div id="ammo-clip-el" class="ammo-clip" data-class-low="low_ammo">{{ clip_text }}</div>
-                            <div class="ammo-reserve" data-if="reserve_text != ''">{{ reserve_text }}</div>
+                            <div id="ammo-reserve-el" class="ammo-reserve" data-if="reserve_text != ''">{{ reserve_text }}</div>
+                            <div id="ammo-icon-slot" class="ammo-icon-slot" data-class-low="low_ammo"></div>
                         </div>
 
                         <div class="col-alt" data-class-active="has_alt_ammo" data-class-compact="has_alt_ammo && has_firemode">
                             <div class="alt-block" data-if="has_alt_ammo || !has_firemode">
-                                <div class="alt-value">{{ alt_text }}</div>
-                                <div class="alt-reserve" data-if="has_alt_reserve">{{ alt_reserve_text }}</div>
-                                <div class="alt-tag" data-if="has_alt_ammo && !has_alt_reserve">ALT</div>
+                                <div id="alt-value-el" class="alt-value">{{ alt_text }}</div>
+                                <div id="alt-reserve-el" class="alt-reserve" data-if="has_alt_reserve">{{ alt_reserve_text }}</div>
                             </div>
+                            <div id="ammo2-icon-slot" class="alt-icon-slot"></div>
+                            <div id="ammo2-res-icon-slot" class="alt-icon-slot"></div>
                             <div class="fm-inline" data-if="has_firemode" data-class-flash="firemode_flash">
                                 <div class="fm-inline-pips">
                                     <div class="fm-ipip" data-class-on="firemode_pips >= 1"></div>

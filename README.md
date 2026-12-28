@@ -23,14 +23,14 @@
 
 ---
 
-## 1. Key Features (Current Version: `v0.9.23`)
+## 1. Key Features (Current Version: `v0.9.24`)
 
 ### 1.1 Universal Client-Side Features (Works on Any Sven Co-op Server)
 
 - **Modular Frosted Main Combat HUD (1P / 3P Adaptive & *Division 2* Motion Physics)**
   - 10 solid white base armor segments + up to 36 live-elastic barcode blue over-armor segments (46 total, zero empty black gap) + adaptive health/armor damage trail velocity + electric-cyan armor-shatter flash.
   - **Reactive HP / AP Tiles & Two-Tier Low-HP Warning**: HP tile flashes red on damage / green on heal; AP tile flashes red on armor loss / cyan-blue on armor gain. At `26%–50%` HP, the top borders, corner brackets, left alert edge, and HP tile breathe softly in SHD amber; at `≤ 25%` HP, the entire cluster escalates to accelerated critical-red breathing + `CRIT` badge.
-  - Orange health bar with emerald over-health extension, fire/reload clip micro-pulse, L-corner tactical brackets, and 8 built-in **HEV environmental hazard icons** (burn/freeze/shock/drown/gas/poison/rad/acid).
+  - Orange health bar with emerald over-health extension, **native primary & secondary ammo silhouettes** (extracted directly from vanilla & custom weapon `sprites/*.txt` and docked to each cell's bottom-right corner), **auto digit-count font scaling** (preventing `10000+` custom ammo overflow), fire/reload micro-pulse for **primary, secondary (ALT), and single-pool ammo**, L-corner tactical brackets, and 8 built-in **HEV environmental hazard icons** (burn/freeze/shock/drown/gas/poison/rad/acid).
   - **3D Motion Physics**: subtle figure-8 sprint bob, strafe inertia & tilt, jump lag + landing compression, directional hit recoil & damped glitch shake; auto-smooth 1P/3P transition, chatbox dodge, and auto-hide when spectating/dead/in ESC menu.
   - **2×2 Customizable Tactical Grid**: click to cycle `HP` / `AP` / `FL` / `SPD` (with bhop speed-gain tinting) / `PNG` / `CLK` / `MAP` / `FPS` / `WPN` / `$` (Ecco credits) / `NONE`.
 - **Custom SDF Crosshair, Ammo Arc, Reload Ring & 0ms Hitmarker**
@@ -38,7 +38,7 @@
   - 8-position crosshair ammo arc + 360° clockwise reload progress ring + directional damage indicator arc.
   - **0ms Native Hitmarker**: 3 styles triggered instantly from real client signals (`CreateBlood` + `ScoreInfo` + `StudioModel`), automatically excluding medkits and friendly players.
 - **Zero-Stutter Multi-Weapon Selector (with Native Sounds), Weapon Card & Pickup Feed**
-  - Isolated lightweight RmlUi document (`hud_wpnsel.rml`) with pooled cards & dirty-flag updates; plays authentic Valve/GoldSrc selection sounds (`wpn_hudon` / `wpn_moveselect` / `wpn_select` / `wpn_hudoff`) with in-place detent micro-flash; supports 256 weapon slots, unlimited overlapping slot items, 2–6 column grid layout, and native `.spr` silhouette extraction.
+  - Isolated lightweight RmlUi document (`hud_wpnsel.rml`) with pooled cards & dirty-flag updates; plays authentic Valve/GoldSrc selection sounds (`wpn_hudon` / `wpn_moveselect` / `wpn_select` / `wpn_hudoff`) with in-place detent micro-flash; supports 256 weapon slots, unlimited overlapping slot items, 2–6 column grid layout, native `.spr` silhouette extraction, and **seamless hold-LMB switching** (holding fire while confirming a switch immediately attacks after `Deploy()` without RTT misfires on the previous weapon).
   - **Native Weapon Card** (`sdiv_wpn_card 1`): sleek `282×72dp` card with SHD sweep and staggered `.spr` silhouette settle on switch (automatically shares anchor & defers to server bridge weapon cards when connected to a bridge server).
   - **Pickup Feed**: weapon silhouettes, 1.55s ammo stacking merge, and semantic item color bars.
 - **3D World Tactical VFX (Downed Revive Ring & *Division 2* Loot Pillars)**

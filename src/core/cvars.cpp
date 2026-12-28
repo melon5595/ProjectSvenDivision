@@ -42,7 +42,7 @@ void CmdReloadUi() {
 }
 
 void CmdVersion() {
-    Log("ProjectSvenDivision v0.9.23 (The Division 2 Stylized Frosted Holographic HUD + Open Bridge)\n");
+    Log("ProjectSvenDivision v0.9.24 (The Division 2 Stylized Frosted Holographic HUD + Open Bridge)\n");
 }
 
 void CmdMenu() {

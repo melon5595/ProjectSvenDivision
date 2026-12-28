@@ -397,7 +397,29 @@ Rml::TextureHandle RmlRenderInterface::LoadTexture(Rml::Vector2i& texture_dimens
     const size_t wpnAt = source.find("$wpn_icon:");
     if (wpnAt != Rml::String::npos && ready_) {
         std::string sprName = source.substr(wpnAt + 10);
-        if (const CachedWeaponIcon* icon = WeaponIconCache::Instance().GetOrLoad(gl_, sprName)) {
+        if (const CachedWeaponIcon* icon = WeaponIconCache::Instance().GetOrLoad(gl_, sprName, SpriteIconKind::Weapon)) {
+            if (icon->texId) {
+                texture_dimensions = Rml::Vector2i(icon->width, icon->height);
+                return static_cast<Rml::TextureHandle>(icon->texId) | kCachedWeaponIconFlag;
+            }
+        }
+        return 0;
+    }
+    const size_t ammo2At = source.find("$ammo2_icon:");
+    if (ammo2At != Rml::String::npos && ready_) {
+        std::string sprName = source.substr(ammo2At + 12);
+        if (const CachedWeaponIcon* icon = WeaponIconCache::Instance().GetOrLoad(gl_, sprName, SpriteIconKind::Ammo2)) {
+            if (icon->texId) {
+                texture_dimensions = Rml::Vector2i(icon->width, icon->height);
+                return static_cast<Rml::TextureHandle>(icon->texId) | kCachedWeaponIconFlag;
+            }
+        }
+        return 0;
+    }
+    const size_t ammoAt = source.find("$ammo_icon:");
+    if (ammoAt != Rml::String::npos && ready_) {
+        std::string sprName = source.substr(ammoAt + 11);
+        if (const CachedWeaponIcon* icon = WeaponIconCache::Instance().GetOrLoad(gl_, sprName, SpriteIconKind::Ammo)) {
             if (icon->texId) {
                 texture_dimensions = Rml::Vector2i(icon->width, icon->height);
                 return static_cast<Rml::TextureHandle>(icon->texId) | kCachedWeaponIconFlag;

@@ -80,7 +80,7 @@ void IPluginsV4::ExitGame(int iResult) {
 }
 
 const char* IPluginsV4::GetVersion(void) {
-    return "ProjectSvenDivision 0.9.23";
+    return "ProjectSvenDivision 0.9.24";
 }
 
 EXPOSE_SINGLE_INTERFACE(IPluginsV4, IPluginsV4, METAHOOK_PLUGIN_API_VERSION_V4);
